@@ -1,0 +1,13 @@
+node_modules/
+dist/
+deliverables/
+evidence/*
+!evidence/.gitkeep
+*.sqlite*
+*.irisbackup
+*.icns
+*.png
+*.zip
+*.dmg
+.env*
+!.env.example
