@@ -2,17 +2,17 @@ import {parse,json,fail,hash} from './util.mjs';
 import {connectionFloor} from './connection-scope.mjs';
 import {artifactStatus} from './work-artifacts.mjs';
 export const tools=[
- ['mcp_call','提出调用用户已固定的远程 MCP 工具。必须每次确认目的地与完整参数；不自动共享其他资料。',{toolName:{type:'string'},inputJson:{type:'string'}},['toolName','inputJson']],
- ['create_role','提出创建一个命名角色；仅主会话可用，必须用户确认。',{name:{type:'string'},purpose:{type:'string'},avatar:{type:'integer',minimum:1,maximum:6}},['name','purpose']],
+ ['mcp_call','调用用户已固定的远程 MCP 工具。同一主会话里每个工具名第一次需要可见确认，包括只读；之后同一工具名可自动执行并留收据。工具名、连接或配置变化后重新确认。不自动共享其他资料。',{toolName:{type:'string'},inputJson:{type:'string'}},['toolName','inputJson']],
+ ['create_role','创建一个命名角色；仅主会话可用。应用会自动创建并在对话留下收据。',{name:{type:'string'},purpose:{type:'string'},avatar:{type:'integer',minimum:1,maximum:6}},['name','purpose']],
  ['read_role_result','读取本次明确委派已返回的结果，不读取角色其他私聊。',{runId:{type:'string'}},['runId']],
- ['delegate','把任务交给已有角色。默认仅分享task；仅当需要本次原话/文本附件时设置includeCurrentInput=true，经应用显示全量后确认。可用memoryIds明确选择recall返回的最多3条记忆；synthesizeResult=true仅提出结果回到Iris后一次有界综合的单独授权，须在审批中明确展示可能的额外模型调用；默认不综合。不得分享其他历史。',{roleId:{type:'string'},task:{type:'string'},includeCurrentInput:{type:'boolean'},memoryIds:{type:'array',items:{type:'string'},maxItems:3},synthesizeResult:{type:'boolean'}},['roleId','task']],
+ ['delegate','把任务交给已有角色。应用会自动派出并留下收据。默认仅分享task；includeCurrentInput=true 才带本条原话或文本附件；memoryIds 最多3条；synthesizeResult=true 是回到 Iris 再综合的单独授权，应用会在收据里写明，默认不综合。来源或记忆版本对不上则不派出。不得分享其他历史。',{roleId:{type:'string'},task:{type:'string'},includeCurrentInput:{type:'boolean'},memoryIds:{type:'array',items:{type:'string'},maxItems:3},synthesizeResult:{type:'boolean'}},['roleId','task']],
  ['read_artifact','读取当前会话自己拥有的已保存文本产物；返回来源状态。过期或未核验内容只能用于明确核对，不能当作当前事实。',{artifactId:{type:'string'}},['artifactId']],
- ['create_artifact','交付实际 Markdown 或纯文本附件；用户确认后保存。',{filename:{type:'string'},body:{type:'string'}},['filename','body']],
- ['remember','提出记住本次用户明确提供的事实/偏好；保留来源，仅限当前会话。',{body:{type:'string'}},['body']],
+ ['create_artifact','交付实际 Markdown 或纯文本附件。应用会自动保存并在对话留下收据（文件名、字节、hash、来源）。',{filename:{type:'string'},body:{type:'string'}},['filename','body']],
+ ['remember','记住本次用户明确提供的事实/偏好。应用会自动保存并留下收据；仅限当前会话。',{body:{type:'string'}},['body']],
  ['recall','在当前会话明确保存且有效的记忆中检索。',{query:{type:'string'}},['query']],
  ['correct_memory','提出更正当前会话已查询到的记忆，必须明确的新原话与用户批准。',{memoryId:{type:'string'},expectedRevision:{type:'integer'},body:{type:'string'}},['memoryId','expectedRevision','body']],
  ['forget','提出忘记一条当前会话记忆；必须确认，会停止旧上下文。',{memoryId:{type:'string'}},['memoryId']],
- ['record_price','记录用户报告的真实购买价格。未知数量/日期/规格留空；不得默认数量为1。',{item:{type:'string'},brand:{type:'string'},spec:{type:'string'},amount:{type:'number',minimum:0},currency:{type:'string'},date:{type:'string'},quantity:{type:'number',exclusiveMinimum:0},unit:{type:'string'},channel:{type:'string'}},['item','amount','currency']],
+ ['record_price','记录用户报告的真实购买价格。应用会自动记下并留下收据。未知数量/日期/规格留空；不得默认数量为1。',{item:{type:'string'},brand:{type:'string'},spec:{type:'string'},amount:{type:'number',minimum:0},currency:{type:'string'},date:{type:'string'},quantity:{type:'number',exclusiveMinimum:0},unit:{type:'string'},channel:{type:'string'}},['item','amount','currency']],
  ['query_prices','查询本人的有效历史价格记录，最多20项；历史成交价不等于当前报价。',{query:{type:'string'}},['query']],
  ['delete_price','提出删除价格记录；仅逻辑删除，原聊天保留，必须确认。',{recordId:{type:'string'},expectedRevision:{type:'integer'}},['recordId','expectedRevision']],
  ['correct_price','提出更正已有价格记录，保留原来源/修订；须先查询得到id和revision。',{recordId:{type:'string'},expectedRevision:{type:'integer'},item:{type:'string'},amount:{type:'number'},currency:{type:'string'},date:{type:'string'},quantity:{type:'number',exclusiveMinimum:0},unit:{type:'string'},channel:{type:'string'}},['recordId','expectedRevision']],

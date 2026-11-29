@@ -68,8 +68,9 @@ test('older page uses original request, owner and date; missing attribution stay
   assert.throws(()=>taskRecord(r.store,{conversationId:'prices',runId:sent.runId}),{code:'RECORD_SCOPE'});
 });
 test('unverifiable or changed pending proposal offers no approval and creates no effect',async t=>{
-  const r=setup(t,async function*(){yield {type:'tool',name:'create_artifact',id:'note',args:{filename:'样张.md',body:'校对一页'}};yield {type:'done'};});
-  const sent=send(r,'保存校样');await wait(()=>r.snapshot().actions.length>0);
+  let memoryId;const r=setup(t,async function*(){yield {type:'tool',name:'forget',id:'note',args:{memoryId}};yield {type:'usage',input:10,output:4};yield {type:'done'};});
+  const src=r.store.message('iris','user','校对一页'),rid=r.store.tx(()=>r.newRun('iris',src));r.store.run("UPDATE runs SET state='running' WHERE id=?",rid);memoryId=r.store.tx(()=>r.effect('remember',{body:'校对一页'},r.store.get('SELECT * FROM runs WHERE id=?',rid))).memoryId;r.store.run("UPDATE runs SET state='completed' WHERE id=?",rid);
+  const sent=send(r,'撤回校样');await wait(()=>r.snapshot().actions.length>0);
   const a=r.snapshot().actions[0],approve=()=>r.command({id:id(),kind:'approve',payload:{actionId:a.id,approved:true,originConversationId:'iris',expectedSignature:a.signature}});
   assert.equal(a.reviewable,true);
   r.store.run('UPDATE actions SET type=? WHERE id=?','unavailable_note_style',a.id);
