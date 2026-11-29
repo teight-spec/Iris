@@ -14,6 +14,8 @@ export type WorkSummary = {
   artifacts: WorkArtifact[];
   participants: WorkParticipant[];
   needsRevision: boolean;
+  unconfirmedRemote?: boolean;
+  stagedRevision?:{changes:string;savedAt:string};
 };
 type MemoryPreview = {id: string; body?: string; revision?: number; previousRevision?: number; state: string; sourceId?: string};
 type RevisionPreview = {
@@ -21,17 +23,25 @@ type RevisionPreview = {
   sourceIntegrity?:boolean;
   active?:boolean;
   pendingActions?:Array<{id:string;type:string}>;
+  executionReady?:boolean;
+  unconfirmedRemote?:boolean;
+  connection?:{model:string;host:string}|null;
+  draft?:{state:string;changes:string;sourceFingerprint:string};
   fingerprint: string;
   goal: string;
   previousRunId?: string | null;
   memories: MemoryPreview[];
+  prices?:Array<{id:string;state:string;item?:string;amount?:number;currency?:string;revision?:number}>;
   artifacts: WorkArtifact[];
   reason?: string;
 };
 type Props = {
   work?: WorkSummary | null;
   onOpenArtifact: (id: string) => void;
+  onOpenExecution: (id: string) => void;
+  outcome?: {reason?: string};
   onChanged: () => void | Promise<void>;
+  onConfigure?:()=>void;
 };
 
 const workStates: Record<string, string> = {
@@ -51,7 +61,7 @@ function memoryDisposition(memory: MemoryPreview) {
 }
 
 /** One conversation-bound work thread. This component never starts or resumes work by observation. */
-export function WorkContinuity({work, onOpenArtifact, onChanged}: Props) {
+export function WorkContinuity({work, onOpenArtifact, onOpenExecution, outcome, onChanged,onConfigure}: Props) {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [notice, setNotice] = useState('');
   // Keep the command identity across closing/reopening the review after an uncertain IPC response.
@@ -61,7 +71,6 @@ export function WorkContinuity({work, onOpenArtifact, onChanged}: Props) {
   const artifacts = work.artifacts ?? [];
   const staleCount = artifacts.filter(a => !a.current).length;
   const status = work.state==='completed'&&work.needsRevision ? '资料已变化' : workStates[work.state] ?? '状态待核对';
-  const canRevise = true;
   return <section className="work-continuity" aria-label="当前任务">
     <header className="work-thread-heading">
       <div className="work-thread-meta">
@@ -69,9 +78,10 @@ export function WorkContinuity({work, onOpenArtifact, onChanged}: Props) {
         <span>第 {work.revision} 版</span>
         {work.previousRunId && <span>接续修订</span>}
       </div>
-      {canRevise && <button type="button" className="work-revise" onClick={() => {setNotice(''); setReviewOpen(true);}}>{terminalStates.has(work.state)?'按修正继续':'调整这次任务'}<Icon name="arrow" size={15}/></button>}
+      <button type="button" className="work-revise" onClick={() => {setNotice(''); setReviewOpen(true);}}>{work.stagedRevision?'继续已存修订':terminalStates.has(work.state)?'按修正继续':'调整这次任务'}<Icon name="arrow" size={15}/></button>
     </header>
-    <h2 className="work-goal">{work.goal}</h2>
+    {work.stagedRevision&&<p className="local-revision" role="status">修订已存本机 · 尚未开始<span>{work.stagedRevision.changes}</span></p>}<h2 className="work-goal">{work.goal}</h2>
+    {outcome && <div className="outcome work-outcome"><span>{work.unconfirmedRemote ? '上次远程调用没有回执，可能已执行。' : outcome.reason || '这次工作已结束。'}</span><button type="button" className="record-link" onClick={() => onOpenExecution(work.runId)}>执行记录<Icon name="chevron" size={13}/></button></div>}
     {!!work.participants?.length && <ul className="work-participants" aria-label="参与者">
       {work.participants.map((person, index) => <li key={person.name + ':' + index}>
         <Avatar name={person.name} seed={person.avatar ?? (person.name === 'Iris' ? 0 : 1)} size={21}/>
@@ -93,18 +103,20 @@ export function WorkContinuity({work, onOpenArtifact, onChanged}: Props) {
     {notice && <p className="work-notice" role="status">{notice}</p>}
     {reviewOpen && <RevisionReview key={work.runId} work={work} submissionIds={submissionIds.current}
       close={() => setReviewOpen(false)}
-      submitted={() => {
+      configure={onConfigure}
+      submitted={staged => {
         setReviewOpen(false);
-        setNotice('已建立新的执行版本，旧请求没有重发。');
+        setNotice(staged?'修订已保存在本机，连接模型后仍需核对并主动开始。':'已建立新的执行版本，旧请求没有重发。');
         void Promise.resolve().then(onChanged).catch(() => setNotice('新的执行版本已建立，界面尚未刷新。请稍后重新查看任务。'));
       }}/ >}
   </section>;
 }
 
-function RevisionReview({work, close, submitted, submissionIds}: {
+function RevisionReview({work, close, submitted, submissionIds,configure}: {
   work: WorkSummary;
   close: () => void;
-  submitted: () => void;
+  submitted: (staged?:boolean) => void;
+  configure?:()=>void;
   submissionIds: Map<string, string>;
 }) {
   const [preview, setPreview] = useState<RevisionPreview | null>(null);
@@ -113,7 +125,7 @@ function RevisionReview({work, close, submitted, submissionIds}: {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(true), sequence = useRef(0);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null),edited=useRef(false);
   const load = async () => {
     const seq = ++sequence.current;
     setLoading(true); setError(''); setPreview(null);
@@ -123,7 +135,7 @@ function RevisionReview({work, close, submitted, submissionIds}: {
         if (!next || typeof next.fingerprint !== 'string' || !next.fingerprint || !Array.isArray(next.memories) || !Array.isArray(next.artifacts)) {
           throw new Error('任务资料尚未核验，请刷新后重试。');
         }
-        setPreview(next);
+        setPreview(next);if(!edited.current&&next.draft?.state==='active')setChanges(next.draft.changes);
       }
     } catch (e) {
       if (mounted.current && seq === sequence.current) setError((e as Error).message || '无法核对这次任务。');
@@ -146,10 +158,10 @@ function RevisionReview({work, close, submitted, submissionIds}: {
     if (!commandId) {commandId = crypto.randomUUID(); submissionIds.set(signature, commandId);}
     setSubmitting(true); setError('');
     try {
-      await command('work.revise', payload, commandId);
-      if (mounted.current) submitted();
+      await command(preview.executionReady?'work.revise':'work.stage', payload, (preview.executionReady?'execute:':'stage:')+commandId);
+      if (mounted.current) submitted(!preview.executionReady);
     } catch (e) {
-      if (mounted.current) setError((e as Error).message || '尚未确认新的执行版本；修正内容仍保留。');
+      if (mounted.current){setError((e as Error).message || '尚未确认新的执行版本；修正内容仍保留。');if((e as any).code==='CONNECTION_REQUIRED')setPreview(current=>current?{...current,executionReady:false}:current);}
     } finally {
       if (mounted.current) setSubmitting(false);
     }
@@ -162,13 +174,13 @@ function RevisionReview({work, close, submitted, submissionIds}: {
       <div className="work-review-original"><span>原任务 · 第 {work.revision} 版</span><p>{preview?.goal || work.goal}</p></div>
       <label className="work-changes-label" htmlFor="work-revision-changes">本次修正</label>
       <textarea ref={input} id="work-revision-changes" rows={4} maxLength={2000} value={changes}
-        disabled={submitting} onChange={event => setChanges(event.target.value)} placeholder="调整目标、条件或交付内容…" required/>
+        disabled={submitting} onChange={event => {edited.current=true;setChanges(event.target.value);}} placeholder="调整目标、条件或交付内容…" required/>
       {preview?.originalAttachment&&<details className="work-original-attachment" open><summary>继续使用的原始文本 · {preview.originalAttachment.filename}</summary><pre>{preview.originalAttachment.text}</pre></details>}{preview?.sourceIntegrity===false&&<ErrorText>原始资料已改变，请重新选择资料开启任务。</ErrorText>}<div className="work-review-evidence-heading"><h3>继续前核对</h3>
         <button type="button" disabled={loading || submitting} onClick={() => void load()}>刷新资料</button>
       </div>
       {loading && <p role="status" className="work-preview-status">正在核对最新资料…</p>}
-      {preview && <div className="work-review-evidence">
-        {preview.reason && <p className="work-review-reason">{preview.reason}</p>}
+      {preview?.executionReady&&preview.connection&&<p className="revision-target">本次接收模型 <strong>{preview.connection.model}</strong><span>{preview.connection.host}</span></p>}{preview?.executionReady===false&&<p className="local-revision">模型未连接。可以先保存修订；保存和设置连接都不会启动模型请求。</p>}{preview?.draft&&preview.draft.sourceFingerprint!==preview.fingerprint&&<p className="work-review-reason">保存后资料或连接已变化，请核对本次范围。</p>}{preview && <div className="work-review-evidence">
+        {preview.unconfirmedRemote ? <p className="uncertain-effect">上次远程调用可能已执行。请先核对远端记录，再决定是否开始新版本。</p> : preview.reason && <p className="work-review-reason">{preview.reason}</p>}
         {!!visibleMemories.length && <ul className="work-memory-list" aria-label="这次可用的记忆">
           {visibleMemories.map(memory => {
             const disposition = memoryDisposition(memory);
@@ -179,6 +191,7 @@ function RevisionReview({work, close, submitted, submissionIds}: {
             </li>;
           })}
         </ul>}
+        {!!preview.prices?.length&&<ul className="work-memory-list" aria-label="这次使用的历史价格">{preview.prices.map(p=><li key={p.id}>{p.state==='deleted'?'已撤回，不再共享':<><span className="work-memory-state">历史价格 · 第 {p.revision} 版</span><p>{p.item} · {p.amount} {p.currency}</p></>}</li>)}</ul>}
         {droppedCount > 0 && <p className="work-dropped-note">{droppedCount} 条记忆已撤回或不可用，不再共享。</p>}
         {!memories.length && <p className="work-preview-status">这次没有可沿用的记忆记录。</p>}
         {!!preview.artifacts.length && <details className="work-previous-artifacts"><summary>已有成果 · {preview.artifacts.length} 份</summary>
@@ -186,12 +199,12 @@ function RevisionReview({work, close, submitted, submissionIds}: {
         </details>}
       </div>}
       <ErrorText>{error}</ErrorText>
-      <p className="work-revision-boundary">{preview?.active?'确认后停止旧版剩余执行并撤销其待审批内容；已发送请求费用可能未知。随后建立新版本，旧成果保留为历史。':'确认后建立新的执行版本。旧请求不会自动重发，旧成果仍保留为历史。'}</p>
-      <footer className="work-review-actions"><button type="button" disabled={submitting} onClick={close}>暂不继续</button>
-        <button type="submit" className="primary" disabled={!preview || loading || submitting || !changes.trim()}>{submitting ? '正在建立新版本…' : preview?.active?'停止旧版并继续':'确认并继续'}</button>
+      <p className="work-revision-boundary">{preview?.executionReady===false?'仅保存本机修订，不建立新版本、不改变旧成果。连接后仍需再次核对并主动开始。':preview?.active?'确认后停止旧版剩余执行并撤销其待审批内容；已发送请求费用可能未知。随后建立新版本，旧成果保留为历史。':'确认后建立新的执行版本。旧请求不会自动重发，旧成果仍保留为历史。'}</p>
+      <footer className="work-review-actions">{configure&&preview?.executionReady===false&&<button type="button" disabled={loading||submitting||!changes.trim()} onClick={async()=>{setSubmitting(true);setError('');try{await command('work.stage',{runId:work.runId,changes:changes.trim(),previewFingerprint:preview.fingerprint});submitted(true);configure();}catch(e){setError((e as Error).message);}finally{setSubmitting(false);}}}>保存并连接模型</button>}<button type="button" disabled={submitting} onClick={close}>暂不继续</button>
+        <button type="submit" className="primary" disabled={!preview || loading || submitting || !changes.trim()}>{submitting ? '正在保存…' : preview?.executionReady===false?'仅保存修订':preview?.active?'停止旧版并继续':'确认并继续'}</button>
       </footer>
     </form>
   </Dialog>;
 }
 
-export function ActiveWorkRevision({work,close,onChanged}:{work:WorkSummary;close:()=>void;onChanged:()=>void|Promise<void>}){const ids=useRef(new Map<string,string>());return <RevisionReview work={work} submissionIds={ids.current} close={close} submitted={()=>{close();void onChanged();}}/>;}
+export function ActiveWorkRevision({work,close,onChanged,onConfigure}:{work:WorkSummary;close:()=>void;onChanged:()=>void|Promise<void>;onConfigure?:()=>void}){const ids=useRef(new Map<string,string>());return <RevisionReview work={work} submissionIds={ids.current} configure={onConfigure} close={close} submitted={()=>{close();void onChanged();}}/>;}

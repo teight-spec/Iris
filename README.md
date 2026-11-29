@@ -1,11 +1,19 @@
-# Iris desktop source snapshot
+# Iris
 
-Source-only snapshot of the locally tested R5 candidate. The app provides chat, reviewed tools, scoped delegation, sourced memory and immutable task revisions. It is an engineering candidate, not a verified consumer release.
+Iris is a chat-first desktop assistant. A conversation can lead to a task, a scoped handoff to a named role, or an attachment for the user to review. Each model reply has a local record of the connection and source facts used at the time.
 
-Existing declared dependencies are required. Build with `npm run build`, run with `npm start`, and verify synthetic core behavior with `npm test`. `node scripts/qa-active-revision.mjs` exercises the actual desktop entry point using only a local synthetic service. It creates separate temporary data and never requires a real API key.
+R7 adds corrections at the original memory receipt. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
 
-No binaries, built output, screenshots, databases, credentials, personal records, dependency directories or internal design/review history are included. The SVG icon is original source; `scripts/build-icon.mjs` can generate platform icon outputs locally. No packaging/signing identities are included.
+## Run locally
 
-Real-provider quality/billing, operating-system credentials and permissions, formal signing/notarization, native screen-reader speech and Windows remain unverified. No claim that all model providers or plugins are compatible.
+With the dependencies declared in `package.json` available, run `npm run build` and then `npm start`. Connect a supported provider in Settings to use model-backed chat. Iris opens without a configured provider.
+
+Run `npm test` for the synthetic core suite. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
+
+## Build provenance
+
+This source corresponds to the reviewed Apple Silicon build `20261129.1`, version `1.0.0-thread.7`. The build record contains the verified source fingerprint, packaged renderer hashes and test scope. [R7 build record](BUILD_PROVENANCE.md)
+
+## Licensing
 
 No project-wide open-source license has been selected or granted by this snapshot. Third-party dependencies retain their own licenses; none of their implementation code is vendored here. Publication and project licensing are separate owner decisions.

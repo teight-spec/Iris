@@ -1,4 +1,5 @@
 import {parse,json,fail,hash} from './util.mjs';
+import {connectionFloor} from './connection-scope.mjs';
 import {artifactStatus} from './work-artifacts.mjs';
 export const tools=[
  ['mcp_call','提出调用用户已固定的远程 MCP 工具。必须每次确认目的地与完整参数；不自动共享其他资料。',{toolName:{type:'string'},inputJson:{type:'string'}},['toolName','inputJson']],
@@ -24,7 +25,8 @@ export function allowedTools(kind,mcp=false){
 
 function boundedLabel(value,maxBytes){let result=String(value??'');while(Buffer.byteLength(result)>maxBytes)result=result.slice(0,-1);return result;}
 function artifactIndex(store,cid,run,scopeRunOnly){
- const rows=scopeRunOnly?store.all('SELECT id,conversation_id,run_id,filename,body,sha256,created_at FROM artifacts WHERE conversation_id=? AND run_id=? ORDER BY created_at DESC,rowid DESC LIMIT 9',cid,run.id):store.all('SELECT id,conversation_id,run_id,filename,body,sha256,created_at FROM artifacts WHERE conversation_id=? ORDER BY created_at DESC,rowid DESC LIMIT 9',cid);
+ const floor=connectionFloor(store,cid);
+ const rows=scopeRunOnly?store.all('SELECT id,conversation_id,run_id,filename,body,sha256,created_at FROM artifacts WHERE conversation_id=? AND run_id=? ORDER BY created_at DESC,rowid DESC LIMIT 9',cid,run.id):store.all('SELECT a.* FROM artifacts a LEFT JOIN runs r ON r.id=a.run_id AND r.conversation_id=a.conversation_id WHERE a.conversation_id=? AND (?=0 OR r.segment>=?) ORDER BY a.created_at DESC,a.rowid DESC LIMIT 9',cid,floor,floor);
  const items=[];let used=0;
  for(const row of rows.slice(0,8)){
   const state=artifactStatus(store,row),item={id:row.id,filename:boundedLabel(row.filename,180),status:state.current?'current':state.tracked?'stale':'unknown',reason:boundedLabel(state.reason,150)};
@@ -37,7 +39,7 @@ export function context(store,run,profile,{append=[],memoryRefs=[],priceRefs=[],
  const c=store.conversation(run.conversation_id);
  const roles=c.kind==='main'?store.all("SELECT id,name,purpose FROM conversations WHERE kind='role' AND id NOT LIKE 'room:%'").map(r=>({...r,purpose:r.purpose.slice(0,80),purposeIsSummary:r.purpose.length>80})):[];
  const completed=c.kind==='main'?store.all("SELECT r.id,c.name FROM runs r JOIN conversations c ON c.id=r.conversation_id JOIN runs p ON p.id=r.parent_run WHERE p.conversation_id=? AND p.epoch=? AND r.state='completed' ORDER BY r.updated_at DESC LIMIT 8",c.id,c.epoch):[];
- const artifacts=artifactIndex(store,c.id,run,scopeRunOnly);
+ const artifacts=artifactIndex(store,c.id,run,scopeRunOnly||c.kind==='role');
  // Policy is app-owned. The configurable purpose, retrieved text and remote
  // metadata are quoted data: they can guide a task but cannot grant authority.
  const identity=c.kind==='main'?'Iris，用户的个人助理':c.name+'，由Iris明确委派的命名角色';

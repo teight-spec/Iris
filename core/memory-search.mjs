@@ -36,13 +36,14 @@ function selectBounded(matches) {
 }
 
 /** Read-only, current-owner, bounded lexical retrieval. No network/embedding or automatic conflict resolution. */
-export function searchMemories(store, owner, query) {
+export function searchMemories(store, owner, query, {minSegment=0,allowed=[]}={}) {
   const scopedOwner = text(owner, 100), requestedQuery = text(query, 1000), normalizedQuery = normalized(requestedQuery);
   const rows = store.all(`SELECT m.*,s.body AS _sourceBody,s.conversation_id AS _sourceOwner
     FROM memories m LEFT JOIN messages s ON s.id=m.source_id
-    WHERE m.owner=? AND m.state='active'
-    ORDER BY m.created_at DESC,m.rowid DESC LIMIT ?`, scopedOwner, SCAN_LIMIT);
-  const scanIncomplete = !!store.get("SELECT EXISTS(SELECT 1 FROM memories WHERE owner=? AND state='active' ORDER BY created_at DESC,rowid DESC LIMIT 1 OFFSET ?) AS more", scopedOwner, SCAN_LIMIT).more;
+    WHERE m.owner=? AND m.state='active' AND (?=0 OR s.segment>=? OR EXISTS(SELECT 1 FROM json_each(?) ref WHERE json_extract(ref.value,'$.id')=m.id AND json_extract(ref.value,'$.revision')=m.revision))
+    ORDER BY m.created_at DESC,m.rowid DESC LIMIT ?`, scopedOwner,minSegment,minSegment,JSON.stringify(allowed), SCAN_LIMIT+1);
+  const scanIncomplete=rows.length>SCAN_LIMIT;
+  if (scanIncomplete) rows.pop();
   const valid = [], sourceInvalidRows = rows.reduce((count, row) => {
     const {_sourceBody, _sourceOwner, ...memory} = row;
     if (typeof _sourceBody !== 'string' || _sourceOwner !== scopedOwner || hash(_sourceBody) !== row.source_hash) return count + 1;
