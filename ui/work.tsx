@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {api, command} from './api';
+import {api, command, stateName} from './api';
 import {Avatar, Dialog, ErrorText, Icon} from './components';
 import './work.css';
 
@@ -44,11 +44,6 @@ type Props = {
   onConfigure?:()=>void;
 };
 
-const workStates: Record<string, string> = {
-  queued: '等待执行', running: '正在处理', waiting_approval: '等待核对',
-  waiting_child: '正在协作', completed: '已交付', failed: '未完成',
-  cancelled: '已停止', interrupted: '已中断',
-};
 const terminalStates = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 const droppedStates = new Set(['deleted', 'forgotten', 'revoked', 'suppressed', 'missing', 'dropped', 'removed']);
 const updatedStates = new Set(['changed', 'corrected', 'updated']);
@@ -70,7 +65,7 @@ export function WorkContinuity({work, onOpenArtifact, onOpenExecution, outcome, 
   if (!work) return null;
   const artifacts = work.artifacts ?? [];
   const staleCount = artifacts.filter(a => !a.current).length;
-  const status = work.state==='completed'&&work.needsRevision ? '资料已变化' : workStates[work.state] ?? '状态待核对';
+  const status = work.state==='completed'&&work.needsRevision ? '资料已变化' : stateName[work.state] ?? '状态待核对';
   return <section className="work-continuity" aria-label="当前任务">
     <header className="work-thread-heading">
       <div className="work-thread-meta">

@@ -92,7 +92,8 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
             <button type="submit" className="primary" disabled={!record.editable||busy||stale||!editing.body.trim()||editing.body.trim()===record.current.body}>保存更正</button></footer>
         </form>:record.editable&&<footer><button className="record-edit" onClick={edit}><Icon name="edit" size={15}/>更正这条记忆</button></footer>}
       </>}
-      {record.kind==='task'&&<><section><h3>{stateName[record.state]??'状态待核实'}</h3><p className="task-record-goal">{record.goal}</p></section>
+      {record.kind==='task'&&<><section><h3>{stateName[record.state]??'状态待核实'}</h3><p className="task-record-goal">{record.goal}</p>
+        {record.decisionNotes?.map((note:Row)=><p className="uncertain-effect" key={note.key}>{note.text}</p>)}</section>
         <section><h3>操作与授权</h3>{!record.actions.length&&<p>没有已登记的操作提议。</p>}
           {record.actions.map((a:Row,i:number)=><div className="record-action" key={i}><time>{timeOnly(a.at)}</time>
             <div><strong>{a.title}{a.tool?' · '+a.tool:''}</strong><span>{a.external&&a.state==='approved'?(a.remoteError?'远端已返回错误':'已收到远端回执'):operations[a.state]??'状态待核实'}</span>

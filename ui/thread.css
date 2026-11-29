@@ -153,3 +153,14 @@
 .artifact-continuation button {color:var(--accent);font-size:12px}
 @media (max-height:610px) { .entry-mode {padding-bottom:0} .entry-mode .empty {padding-block:6px} }
 @media (prefers-reduced-motion:reduce) {*,*::before,*::after {animation:none!important;transition:none!important}}
+/* Task/work surfaces follow thread paper and purple. Not a reskin.
+   These colors are not locked until seen on a real device. */
+.pinned-current,.composer-hold,.snapshot-note,.connection-unlock {width:min(100%,740px);margin-left:auto;margin-right:auto}
+.composer-hold,.snapshot-note,.connection-unlock {color:var(--quiet);font-size:12px;line-height:1.65}
+.snapshot-note {font-size:13px;max-width:68ch}
+.pinned-current {margin-bottom:8px}
+.work-continuity {background:var(--paper);border-color:var(--rule)}
+.work-state,.work-revise,.work-artifacts button,.work-memory-state.updated,.work-review-evidence-heading button,.task-state {color:var(--accent)}
+.work-revise:hover,.work-artifacts button,.work-artifacts button:hover,.local-revision,.work-original-attachment pre {background:var(--paper)}
+.local-revision {border-left-color:var(--accent);color:var(--ink)}
+.work-goal {color:var(--ink)}

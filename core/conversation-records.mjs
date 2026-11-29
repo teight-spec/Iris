@@ -106,6 +106,52 @@ export function messageRecord(store, {conversationId,messageId}) {
   return record;
 }
 
+export const interruptSentences = Object.freeze({
+  unsent: '上次中断，未重发。这次请求没有发出。要按修正继续，还是先看执行记录？',
+  approvedNotSent: '上次中断，未重发。远程调用当时已批准，但尚未发出，不能当成远端已经执行。要按修正继续，还是先看执行记录？',
+  sentNoReceipt: '上次中断，未重发。请求已出门，本机未收到回执。远程可能已执行，也可能已计费，不能当成没发生或已撤销。要按修正继续，还是先看执行记录？',
+  revoked: '上次中断，未重发。待你核对的操作已撤回，仍可在执行记录里查看，不是已删除。要按修正继续，还是先看执行记录？'
+});
+
+export const correctionWithdrawalSentence = '引用过这条记录的会话里，未结束的工作已停止，其他待核对操作已撤回、未执行。这不是按每条批准是否用到该事实来决定的。已发出的请求不保证远端没有发生，也不会自动重发。';
+export const remoteNoReceiptSentence = '这次远程调用本机没有收到回执，可能已在远端执行，不会自动重发。';
+
+const noticeRank = {correction: 5, sentNoReceipt: 4, remote: 4, approvedNotSent: 3, revoked: 2, unsent: 1};
+
+/** Heaviest notice first. Does not change which approvals were withdrawn. */
+export function decisionNoticesFor({state, reason, actions = [], requests = [], childActions = []} = {}) {
+  const all = [...actions, ...childActions];
+  const sentNoReceipt = all.some(a => a.state === 'remote_unknown') || requests.some(q => q.state === 'unknown');
+  const approvedNotSent = all.some(a => a.state === 'remote_not_sent');
+  const revoked = all.some(a => a.state === 'revoked');
+  const notSent = requests.some(q => q.state === 'not_sent' || q.state === 'reserved');
+  const correction = typeof reason === 'string' && reason.includes('来源已更正');
+  const notes = [];
+  if (correction && ['cancelled', 'interrupted', 'failed'].includes(state)) {
+    notes.push({key: 'correction', text: correctionWithdrawalSentence});
+  }
+  if (state === 'interrupted') {
+    if (sentNoReceipt) notes.push({key: 'sentNoReceipt', text: interruptSentences.sentNoReceipt});
+    if (approvedNotSent) notes.push({key: 'approvedNotSent', text: interruptSentences.approvedNotSent});
+    if (revoked && !correction) notes.push({key: 'revoked', text: interruptSentences.revoked});
+    if (notSent || (!sentNoReceipt && !approvedNotSent && !revoked)) notes.push({key: 'unsent', text: interruptSentences.unsent});
+  } else if (sentNoReceipt && !notes.some(n => n.key === 'sentNoReceipt')) {
+    notes.push({key: 'remote', text: remoteNoReceiptSentence});
+  }
+  return notes.sort((a, b) => (noticeRank[b.key] ?? 0) - (noticeRank[a.key] ?? 0));
+}
+
+export function decisionNotices(store, run) {
+  if (!run?.id) return [];
+  return decisionNoticesFor({
+    state: run.state,
+    reason: run.reason,
+    actions: store.all('SELECT state,type FROM actions WHERE run_id=?', run.id),
+    requests: store.all('SELECT state FROM requests WHERE run_id=?', run.id),
+    childActions: store.all('SELECT a.state AS state FROM actions a JOIN runs r ON r.id=a.run_id WHERE r.parent_run=?', run.id)
+  });
+}
+
 export function presentMessages(store, rows) {
   // One lookup per visible page links old failures to their actual initiating message.
   const sources=rows.filter(row=>row.role==='user').map(row=>row.id);
@@ -114,7 +160,7 @@ export function presentMessages(store, rows) {
     const runs=store.all(`SELECT id,source_message,state,reason FROM runs
       WHERE conversation_id=? AND state IN('failed','cancelled','interrupted')
       AND source_message IN(SELECT value FROM json_each(?)) ORDER BY rowid`,rows[0].conversation_id,JSON.stringify(sources));
-    for(const run of runs) outcomes.set(run.source_message,run);
+    for(const run of runs) outcomes.set(run.source_message,{...run,decisionNotes:decisionNotices(store,run)});
   }
   return rows.map(row => {
     const attachment = unpack(row.attachment);
@@ -144,6 +190,7 @@ export function taskRecord(store,{conversationId,runId}) {
   const requests=store.all(`SELECT q.* FROM requests q JOIN runs r ON r.id=q.run_id
     WHERE r.id=? OR r.parent_run=? ORDER BY q.rowid LIMIT 65`,run.id,run.id);
   return {kind:'task',state:run.state,reason:run.reason,at:run.created_at,goal:source?.body.slice(0,500),
+    decisionNotes:decisionNotices(store,run),
     truncated:actions.length>64 || requests.length>64,
     actions:actions.slice(0,64).map(a=>{
       const args=unpack(a.args), external=a.type==='mcp_call';
