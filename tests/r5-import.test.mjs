@@ -127,6 +127,112 @@ test('r5 import interrupted before the pointer switch leaves the current store b
   rmSync(root, {recursive: true, force: true});
 });
 
+const sidecarSentence = '这份库旁边还有未合并的 -wal 或 -shm，可能仍被打开。请先关掉原来的应用，再选一份已经复制出来的副本。';
+
+test('r5 import stops before copying when the selected sqlite has an empty wal sidecar', () => {
+  const source = library();
+  writeFileSync(source.path + '-wal', Buffer.alloc(0));
+  const root = currentRoot();
+  const before = fileStamp(source.path);
+  const sourceSize = lstatSync(source.path).size;
+  const wal = fileStamp(source.path + '-wal');
+  const walSize = lstatSync(source.path + '-wal').size;
+  const previous = fileStamp(join(root, 'state', 'iris.sqlite'));
+  assert.throws(() => new Recovery(root).stageImport(source.path), {message: sidecarSentence});
+  assert.equal(restoreCount(root), 0);
+  assert.equal(new Recovery(root).selected(), 'state');
+  assert.deepEqual(fileStamp(source.path), before);
+  assert.equal(lstatSync(source.path).size, sourceSize);
+  assert.deepEqual(fileStamp(source.path + '-wal'), wal);
+  assert.equal(lstatSync(source.path + '-wal').size, walSize);
+  assert.deepEqual(fileStamp(join(root, 'state', 'iris.sqlite')), previous);
+  rmSync(source.dir, {recursive: true, force: true});
+  rmSync(root, {recursive: true, force: true});
+});
+
+test('r5 import stops for a shm sidecar, a wal with contents, and an irisbackup sidecar', () => {
+  const source = library();
+  writeFileSync(source.path + '-shm', Buffer.from('shm-bytes'));
+  writeFileSync(source.path + '-wal', Buffer.from('wal-bytes'));
+  const root = currentRoot();
+  const before = fileStamp(source.path);
+  const sourceSize = lstatSync(source.path).size;
+  const shm = fileStamp(source.path + '-shm');
+  const shmSize = lstatSync(source.path + '-shm').size;
+  const wal = fileStamp(source.path + '-wal');
+  const walSize = lstatSync(source.path + '-wal').size;
+  const previous = fileStamp(join(root, 'state', 'iris.sqlite'));
+  assert.throws(() => new Recovery(root).stageImport(source.path), {message: sidecarSentence});
+  assert.equal(restoreCount(root), 0);
+  assert.deepEqual(fileStamp(source.path), before);
+  assert.equal(lstatSync(source.path).size, sourceSize);
+  assert.deepEqual(fileStamp(source.path + '-shm'), shm);
+  assert.equal(lstatSync(source.path + '-shm').size, shmSize);
+  assert.deepEqual(fileStamp(source.path + '-wal'), wal);
+  assert.equal(lstatSync(source.path + '-wal').size, walSize);
+  assert.deepEqual(fileStamp(join(root, 'state', 'iris.sqlite')), previous);
+  const backupDir = temp('iris-r5-bak-side-');
+  const backup = join(backupDir, 'copy.irisbackup');
+  writeFileSync(backup, Buffer.from('IRIS-BACKUP-1\nnot-opened'));
+  writeFileSync(backup + '-shm', Buffer.alloc(0));
+  const backupStamp = fileStamp(backup);
+  const backupSize = lstatSync(backup).size;
+  const shmStamp = fileStamp(backup + '-shm');
+  const backupShmSize = lstatSync(backup + '-shm').size;
+  assert.throws(() => new Recovery(root).stageImport(backup, pass), {message: sidecarSentence});
+  assert.equal(restoreCount(root), 0);
+  assert.equal(new Recovery(root).selected(), 'state');
+  assert.deepEqual(fileStamp(backup), backupStamp);
+  assert.equal(lstatSync(backup).size, backupSize);
+  assert.deepEqual(fileStamp(backup + '-shm'), shmStamp);
+  assert.equal(lstatSync(backup + '-shm').size, backupShmSize);
+  assert.deepEqual(fileStamp(join(root, 'state', 'iris.sqlite')), previous);
+  rmSync(source.dir, {recursive: true, force: true});
+  rmSync(backupDir, {recursive: true, force: true});
+  rmSync(root, {recursive: true, force: true});
+});
+
+test('r5 import still stages a clean sqlite that has no wal or shm sidecar', () => {
+  const source = library();
+  const root = currentRoot();
+  const before = fileStamp(source.path);
+  const staged = new Recovery(root).stageImport(source.path);
+  assert.equal(staged.repeated, false);
+  assert.equal(staged.alreadyStaged, false);
+  assert.equal(restoreCount(root), 1);
+  assert.equal(existsSync(source.path + '-wal'), false);
+  assert.equal(existsSync(source.path + '-shm'), false);
+  assert.equal(new Recovery(root).selected(), 'state');
+  assert.deepEqual(fileStamp(source.path), before);
+  rmSync(source.dir, {recursive: true, force: true});
+  rmSync(root, {recursive: true, force: true});
+});
+
+test('r5 import after revert returns the existing restore without copying again', () => {
+  const source = library();
+  const root = currentRoot();
+  const before = fileStamp(source.path);
+  const sourceSize = lstatSync(source.path).size;
+  const recovery = new Recovery(root);
+  const staged = recovery.stageImport(source.path);
+  recovery.importActivate(staged.restoreId);
+  const copies = restoreCount(root);
+  recovery.revertImport();
+  const again = recovery.stageImport(source.path);
+  assert.equal(restoreCount(root), copies);
+  assert.deepEqual(fileStamp(source.path), before);
+  assert.equal(lstatSync(source.path).size, sourceSize);
+  assert.equal(again.alreadyStaged, true);
+  assert.equal(again.repeated, false);
+  assert.equal(again.restoreId, staged.restoreId);
+  recovery.importActivate(again.restoreId);
+  assert.equal(recovery.selected(), 'restores/' + staged.restoreId);
+  assert.equal(readOnly(join(recovery.storePath(), 'iris.sqlite'), "SELECT body FROM messages").some(row => row.body === '来自副本的句子'), true);
+  assert.deepEqual(fileStamp(source.path), before);
+  rmSync(source.dir, {recursive: true, force: true});
+  rmSync(root, {recursive: true, force: true});
+});
+
 test('r5 import of the same completed source does not copy again or delete the source', () => {
   const source = library();
   const root = currentRoot();
