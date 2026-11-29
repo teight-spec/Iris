@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Runtime} from '../core/runtime.mjs';
+import {id} from '../core/util.mjs';
+import {readDraft,saveDraft,moveDraft,location,focusDraft,checkedAttachment} from '../core/composition.mjs';
+import {inspectDatabase} from '../core/recovery.mjs';
+const file={filename:'收据.txt',text:'  两瓶牛奶 28.50 元。\r\n校验词 云杉。\n'};
+const open=(dir,transport)=>new Runtime(dir,{fixture:true,transport});
+function setup(t,transport){const dir=mkdtempSync(join(tmpdir(),'iris-compose-case-'));let r=open(dir,transport);
+ t.after(async()=>{await r.close();rmSync(dir,{recursive:true,force:true});});
+ return {get r(){return r;},async reopen(){await r.close();r=open(dir,transport);},dir};}
+const put=(s,cid,body,attachment=null,expectedRevision=readDraft(s,cid).revision)=>s.tx(()=>saveDraft(s,{conversationId:cid,expectedRevision,body,attachment}));
+const move=(r,src,dst,uid=id())=>r.command({id:uid,kind:'draft.move',payload:{from:'iris',to:'prices',sourceRevision:src,targetRevision:dst}});
+const profile={endpoint:'http://127.0.0.1:8001/v1/chat/completions',model:'synthetic',inputPrice:1,outputPrice:2,contextTokens:32000,outputTokens:512};
+test('draft survives restart with original whitespace, correct owner and file bytes; reads and navigation have no model effects',async t=>{
+ const c=setup(t),s=c.r.store;
+ const first=put(s,'iris','  按附件记价格\n',file);
+ assert.equal(put(s,'iris','  按附件记价格\n',file,0).revision,first.revision);
+ put(s,'prices','另一份草稿');s.tx(()=>focusDraft(s,'prices'));
+ await c.reopen();assert.equal(location(c.r.store).conversationId,'prices');
+ assert.deepEqual(readDraft(c.r.store,'iris').attachment,file);assert.equal(readDraft(c.r.store,'iris').body,'  按附件记价格\n');
+ assert.equal(c.r.snapshot('prices').draft.attachment,null);assert.deepEqual(c.r.snapshot('prices').draftSummaries.iris,{revision:first.revision,occupied:true});
+ assert.equal(c.r.store.get('SELECT count(*) n FROM requests').n,0);
+});
+test('occupied destinations, stale revisions, repeated moves and database failure preserve whole drafts',t=>{
+ const c=setup(t),r=c.r,s=r.store,a=put(s,'iris','牛奶',file).revision,b=put(s,'prices','纸巾').revision;
+ assert.throws(()=>move(r,a,b),{code:'DRAFT_OCCUPIED'});assert.deepEqual(readDraft(s,'iris').attachment,file);
+ const empty=put(s,'prices','').revision;
+ assert.throws(()=>move(r,a,b),{code:'DRAFT_CHANGED'});
+ s.db.exec("CREATE TEMP TRIGGER compose_fault BEFORE UPDATE ON drafts WHEN OLD.conversation_id='iris' BEGIN SELECT RAISE(ABORT,'synthetic write interruption'); END");
+ assert.throws(()=>move(r,a,empty),/synthetic write interruption/);assert.equal(readDraft(s,'prices').attachment,null);assert.equal(readDraft(s,'iris').revision,a);
+ s.db.exec('DROP TRIGGER compose_fault');
+ const key=id(),done=move(r,a,empty,key);assert.deepEqual(move(r,a,empty,key),done);
+ assert.equal(readDraft(s,'iris').body,'');assert.equal(readDraft(s,'iris').attachment,null);
+ assert.deepEqual(readDraft(s,'prices').attachment,file);assert.equal(location(s).conversationId,'prices');
+ assert.throws(()=>put(s,'iris','late',file,a),{code:'DRAFT_CHANGED'});
+ assert.throws(()=>s.tx(()=>moveDraft(s,{from:'role1',to:'iris'})),{code:'DRAFT_SCOPE'});
+ assert.equal(s.get('SELECT count(*) n FROM runs').n,0);
+});
+test('send claims a persisted version once; model switching, offline send and late retries cannot consume another draft',async t=>{
+ const c=setup(t,async function*(){yield {type:'text',text:'处理完成'};yield {type:'usage',input:2,output:1};yield {type:'done'};}),r=c.r,s=r.store;
+ const rev=put(s,'iris','  核对收据\n',file).revision;
+ const env={id:id(),kind:'draft.send',payload:{conversationId:'iris',expectedRevision:rev,expectedEpoch:s.conversation('iris').epoch}};
+ assert.throws(()=>r.command(env),{code:'CONNECTION_REQUIRED'});r.profileSet(profile);
+ assert.throws(()=>r.command(env),{code:'DRAFT_CHANGED'});env.payload.expectedEpoch=s.conversation('iris').epoch;
+ const result=r.command(env);assert.deepEqual(r.command(env),result);assert.equal(result.draftRevision,rev+1);
+ const row=s.get('SELECT body,attachment FROM messages WHERE id=?',result.messageId);assert.equal(row.body,'  核对收据\n');assert.deepEqual(JSON.parse(row.attachment),file);
+ put(s,'iris','更新的未发草稿');assert.deepEqual(r.command(env),result);assert.equal(readDraft(s,'iris').body,'更新的未发草稿');
+ assert.throws(()=>r.command({...env,id:id()}),{code:'DRAFT_CHANGED'});assert.equal(s.get('SELECT count(*) n FROM runs').n,1);
+});
+test('a staged draft that exceeds the context or cost ceiling stays editable with no messages, runs or requests',t=>{
+ const c=setup(t),r=c.r,s=r.store;
+ r.profileSet(profile);
+ const big={filename:'目录.txt',text:'目'.repeat(18000)},long=put(s,'iris','整理目录',big);
+ const send=revision=>r.command({id:id(),kind:'draft.send',payload:{conversationId:'iris',expectedRevision:revision,expectedEpoch:s.conversation('iris').epoch}});
+ assert.throws(()=>send(long.revision),{code:'CONTEXT_TOO_LARGE'});
+ assert.deepEqual(readDraft(s,'iris').attachment,big);assert.equal(readDraft(s,'iris').revision,long.revision);
+ r.profileSet({...profile,inputPrice:10000,outputPrice:10000});
+ const small=put(s,'iris','整理目录',file);
+ assert.throws(()=>send(small.revision),{code:'BUDGET_EXCEEDED'});assert.deepEqual(readDraft(s,'iris').attachment,file);
+ for(const table of ['runs','requests'])assert.equal(s.get('SELECT count(*) n FROM '+table).n,0);
+ assert.equal(s.get("SELECT count(*) n FROM messages WHERE role='user'").n,0);
+});
+test('draft attachment admission and encrypted restore preflight reject damaged or out-of-scope content',t=>{
+ const c=setup(t),s=c.r.store;
+ for(const bad of [{...file,filename:'../other.txt'},{...file,text:'店'.repeat(43000)},{...file,path:'/not-a-source'},{...file,text:'\0'}])assert.throws(()=>checkedAttachment(bad));
+ put(s,'iris','原件',file);
+ s.db.exec('PRAGMA wal_checkpoint(FULL)');const p=join(c.dir,'iris.sqlite');assert.ok(inspectDatabase(p));
+ s.run("UPDATE meta SET value=json_set(value,'$.file.text','changed') WHERE key='compose_file:iris'");
+ s.db.exec('PRAGMA wal_checkpoint(FULL)');assert.throws(()=>inspectDatabase(p),{code:'DRAFT_INTEGRITY'});
+});

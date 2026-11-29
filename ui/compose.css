@@ -1,0 +1,28 @@
+/* Unsent work stays in the conversation, with its local file beside the text. */
+.entry-actions{display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap;max-width:740px;margin:0 auto;padding:1px 3px}
+.entry-actions button{display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;box-shadow:none;color:#5b5066;font-size:13px;padding:5px 3px;min-height:36px}
+.entry-actions button>svg:first-child{color:#806497}
+.entry-actions button>svg:last-child{opacity:.6;transform:rotate(-35deg)}
+.entry-actions button:hover{color:var(--accent);background:#f1edf5}
+.nav-draft{margin-left:auto;color:#715c80;font-size:10px;font-weight:500;letter-spacing:.03em}
+.file-slip{display:flex;align-items:center;gap:3px;max-width:min(100%,370px);width:max-content;margin:0 0 11px;border:1px solid #ddd5e1;border-radius:10px;background:#f7f4f8;padding:3px}
+.file-preview{display:flex;align-items:center;gap:9px;min-width:0;border:0;box-shadow:none;background:transparent;text-align:left;padding:3px 5px;color:var(--ink)}
+.file-preview>span:last-child{min-width:0}.file-preview strong,.file-preview small{display:block}
+.file-preview strong{font-size:13px;font-weight:600;line-height:1.6;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.file-preview small{color:var(--quiet);font-size:11px;font-weight:400}
+.paper-corner{display:grid;place-items:center;width:27px;height:34px;flex:none;color:#725486;border:1px solid #d7c9dd;border-radius:3px;background:#fffdfa}
+.submitted-file{display:inline-flex;align-items:center;gap:6px;max-width:100%;overflow-wrap:anywhere;border:0;box-shadow:none;background:transparent;padding:5px 0;font-size:12px;color:#655275;text-align:left}
+.file-scope,.route-current>span,.route-destination>span{font-size:12px;color:var(--quiet)}
+.file-body{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f8f6f3;padding:18px;font-family:inherit;font-size:14px;line-height:1.85}
+.send.connect-to-send{width:auto;min-width:90px;padding:5px 12px;font-size:12px;white-space:nowrap}
+.composer-meta.context-inline .draft-status{display:inline-flex;align-items:center;gap:9px;color:#62566e;font-size:12px;line-height:1.6}
+.draft-status button{display:inline-flex;align-items:center;gap:3px;background:transparent;border:0;box-shadow:none;padding:3px 6px;font-size:12px;min-height:28px}
+.draft-version h3{margin:14px 0 4px;font-size:15px}.draft-version .file-body{max-height:18vh;margin:4px 0}.draft-version summary{cursor:pointer;color:var(--accent)}.draft-resolution{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+.route-dialog{max-width:420px}
+.route-current,.route-destination{display:grid;grid-template-columns:68px 1fr;align-items:baseline;gap:5px 14px;padding:15px 0}
+.route-current{border-bottom:1px solid var(--rule)}
+.route-current strong,.route-destination strong{font-size:18px;font-weight:550;color:var(--ink)}
+.route-current small,.route-destination small{grid-column:2;display:flex;align-items:center;gap:5px;overflow-wrap:anywhere;color:var(--quiet);font-size:12px}
+.route-note{margin:12px 0 18px;font-size:13px;color:var(--quiet);line-height:1.75}
+.route-dialog footer{display:flex;justify-content:flex-end;gap:9px}
+@media(max-width:760px){.entry-actions{gap:8px 16px}.entry-actions button{font-size:12px}.file-slip{max-width:100%}.route-dialog{max-width:calc(100vw - 24px)}}
