@@ -158,7 +158,7 @@ try{
   dialog=page.getByRole('dialog',{name:'执行记录'});await expect(dialog).toContainText('结果未知');await expect(dialog).toContainText('search_notes');
   await shot('unknown-receipt');await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'按修正继续',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'按修正继续'})).toContainText('上次远程调用可能已执行');
+  await expect(page.getByRole('dialog',{name:'按修正继续'})).toContainText('上次远程调用可能已执行，也可能已计费。请先核对远端记录，再决定是否开始新版本。');
   await page.keyboard.press('Escape');await connected('Fixture-C');
   assert.equal(notes(),1);assert.equal(provider.requests.length,callsBeforeCrash);assert.equal((await snapshot()).actions.length,0);
   report.passed.push('force-quit only the isolated app after synthetic remote receipt of the approved call; restart and reconnect preserve unknown outcome and never replay the single remote call');

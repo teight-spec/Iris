@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {api, command, stateName} from './api';
+import {interruptSentences} from '../core/conversation-records.mjs';
 import {Avatar, Dialog, ErrorText, Icon} from './components';
 import './work.css';
 
@@ -39,7 +40,7 @@ type Props = {
   work?: WorkSummary | null;
   onOpenArtifact: (id: string) => void;
   onOpenExecution: (id: string) => void;
-  outcome?: {reason?: string};
+  outcome?: {reason?: string; decisionNotes?: {text?: string}[]};
   onChanged: () => void | Promise<void>;
   onConfigure?:()=>void;
 };
@@ -76,7 +77,7 @@ export function WorkContinuity({work, onOpenArtifact, onOpenExecution, outcome, 
       <button type="button" className="work-revise" onClick={() => {setNotice(''); setReviewOpen(true);}}>{work.stagedRevision?'继续已存修订':terminalStates.has(work.state)?'按修正继续':'调整这次任务'}<Icon name="arrow" size={15}/></button>
     </header>
     {work.stagedRevision&&<p className="local-revision" role="status">修订已存本机 · 尚未开始<span>{work.stagedRevision.changes}</span></p>}<h2 className="work-goal">{work.goal}</h2>
-    {outcome && <div className="outcome work-outcome"><span>{work.unconfirmedRemote ? '上次远程调用没有回执，可能已执行。' : outcome.reason || '这次工作已结束。'}</span><button type="button" className="record-link" onClick={() => onOpenExecution(work.runId)}>执行记录<Icon name="chevron" size={13}/></button></div>}
+    {outcome && <div className="outcome work-outcome"><span>{outcome.decisionNotes?.[0]?.text || (work.unconfirmedRemote ? interruptSentences.sentNoReceipt : outcome.reason || '这次工作已结束。')}</span><button type="button" className="record-link" onClick={() => onOpenExecution(work.runId)}>执行记录<Icon name="chevron" size={13}/></button></div>}
     {!!work.participants?.length && <ul className="work-participants" aria-label="参与者">
       {work.participants.map((person, index) => <li key={person.name + ':' + index}>
         <Avatar name={person.name} seed={person.avatar ?? (person.name === 'Iris' ? 0 : 1)} size={21}/>
@@ -175,7 +176,7 @@ function RevisionReview({work, close, submitted, submissionIds,configure}: {
       </div>
       {loading && <p role="status" className="work-preview-status">正在核对最新资料…</p>}
       {preview?.executionReady&&preview.connection&&<p className="revision-target">本次接收模型 <strong>{preview.connection.model}</strong><span>{preview.connection.host}</span></p>}{preview?.executionReady===false&&<p className="local-revision">模型未连接。可以先保存修订；保存和设置连接都不会启动模型请求。</p>}{preview?.draft&&preview.draft.sourceFingerprint!==preview.fingerprint&&<p className="work-review-reason">保存后资料或连接已变化，请核对本次范围。</p>}{preview && <div className="work-review-evidence">
-        {preview.unconfirmedRemote ? <p className="uncertain-effect">上次远程调用可能已执行。请先核对远端记录，再决定是否开始新版本。</p> : preview.reason && <p className="work-review-reason">{preview.reason}</p>}
+        {preview.unconfirmedRemote ? <p className="uncertain-effect">上次远程调用可能已执行，也可能已计费。请先核对远端记录，再决定是否开始新版本。</p> : preview.reason && <p className="work-review-reason">{preview.reason}</p>}
         {!!visibleMemories.length && <ul className="work-memory-list" aria-label="这次可用的记忆">
           {visibleMemories.map(memory => {
             const disposition = memoryDisposition(memory);

@@ -127,6 +127,18 @@ test('handoff over 6KB truncates on device, still dispatches, and records what w
   assert.ok(Buffer.byteLength(json({task:args.task, handoff:args.handoff, memories:args.selectedMemories??[]})) <= HANDOFF_BUDGET);
   assert.equal(args.truncation.note, HANDOFF_NOTE);
   assert.ok(args.truncation.originalBytes > HANDOFF_BUDGET);
+  assert.ok(args.truncation.taskBytes.original > 0);
+  assert.equal(args.truncation.taskBytes.kept, args.truncation.taskBytes.original);
+  assert.equal(args.truncation.memories.original, 0);
+  assert.equal(args.truncation.memories.kept, 0);
+  assert.ok(args.truncation.attachmentBytes.original > args.truncation.attachmentBytes.kept);
+  assert.ok(args.truncation.attachmentBytes.kept >= 0);
+  const stored = JSON.parse(r.store.get("SELECT attachment FROM messages WHERE attachment LIKE '%\"type\":\"delegation\"%' ORDER BY rowid DESC").attachment);
+  assert.equal(stored.truncation.note, HANDOFF_NOTE);
+  assert.deepEqual(stored.truncation.taskBytes, args.truncation.taskBytes);
+  assert.deepEqual(stored.truncation.bodyBytes, args.truncation.bodyBytes);
+  assert.deepEqual(stored.truncation.attachmentBytes, args.truncation.attachmentBytes);
+  assert.deepEqual(stored.truncation.memories, args.truncation.memories);
   const child = r.store.get("SELECT body FROM messages WHERE conversation_id=? AND role='user'", roleId);
   assert.match(child.body, /本机截断，未调用模型总结/);
   assert.equal(r.store.get("SELECT COUNT(*) n FROM runs WHERE parent_run=?", sent.runId).n, 1);

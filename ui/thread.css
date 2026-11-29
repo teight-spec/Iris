@@ -164,3 +164,28 @@
 .work-revise:hover,.work-artifacts button,.work-artifacts button:hover,.local-revision,.work-original-attachment pre {background:var(--paper)}
 .local-revision {border-left-color:var(--accent);color:var(--ink)}
 .work-goal {color:var(--ink)}
+.work-continuity { color: var(--ink); }
+.work-thread-meta,
+.work-participants,
+.work-change-note,
+.work-notice,
+.work-artifact-copy small,
+.work-review-original > span,
+.work-review-dialog .work-changes-label,
+.work-preview-status,
+.work-review-reason,
+.work-dropped-note,
+.work-memory-state,
+.work-memory-list small,
+.work-previous-artifacts,
+.work-previous-artifacts small,
+.work-revision-boundary,
+.local-revision span { color: var(--quiet); }
+.work-review-original p,
+.work-review-evidence-heading h3,
+.work-memory-list p,
+.work-previous-artifacts li span { color: var(--ink); }
+.work-artifacts li + li { border-top-color: var(--rule); }
+.work-review-original { border-bottom-color: var(--rule); }
+.work-dropped-note { border-top-color: var(--rule); }
+.work-memory-list li { border-left-color: var(--rule); }

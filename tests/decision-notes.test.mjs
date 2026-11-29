@@ -24,7 +24,7 @@ test('an unsent interrupt does not claim the remote may have executed', () => {
 test('correction withdrawal states the broad stop, not a per-approval narrowing', () => {
   const notes = decisionNoticesFor({
     state: 'cancelled',
-    reason: '来源已更正或删除，旧工作停止',
+    reason: '来源已更正或撤回，旧工作停止',
     actions: [{state: 'revoked'}, {state: 'remote_unknown'}]
   });
   assert.equal(notes[0].text, correctionWithdrawalSentence);
