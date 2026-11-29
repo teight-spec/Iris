@@ -10,6 +10,8 @@ test('interrupted notices keep the heaviest sentence first and list the rest', (
   });
   assert.equal(notes[0].text, interruptSentences.sentNoReceipt);
   assert.deepEqual(notes.map(n => n.key), ['sentNoReceipt', 'approvedNotSent', 'revoked', 'unsent']);
+  assert.equal(notes.find(n => n.key === 'revoked').text, '上次中断，未重发。待你核对的操作已撤回，仍可在执行记录里查看。要按修正继续，还是先看执行记录？');
+  assert.equal(notes.find(n => n.key === 'revoked').text.includes('不是已删除'), false);
   assert.match(notes[0].text, /可能已计费/);
   assert.match(notes[0].text, /不能当成没发生或已撤销/);
 });
