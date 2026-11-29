@@ -1,3 +1,4 @@
+import {seedReviewHistory,reviewFromHistory} from '../tests/history-review.mjs';
 import {_electron as electron,expect} from '@playwright/test';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
@@ -69,7 +70,7 @@ async function layout(width,height,zoom){
   return result;
 }
 try{
-  await launch();db=new DatabaseSync(join(data,'state','iris.sqlite'));db.exec('PRAGMA busy_timeout=3000');
+  await launch();db=new DatabaseSync(join(data,'state','iris.sqlite'));db.exec('PRAGMA busy_timeout=3000');seedReviewHistory(db,'prices');
   stage='first use';await button('记一笔价格').click();await expect(title()).toHaveText('价格记录');await button('Iris 主会话').click();
   await button('整理文本文件').waitFor();await screen('01-entry');await setPicker(file);await button('整理文本文件').click();await editor().fill(mainText);await saved();
   await inspectFile();writeFileSync(file,'商品：错误数据\n数量：9 袋\n金额：999.99 元');await inspectFile();
@@ -83,7 +84,8 @@ try{
   await expect(editor()).toHaveValue(paper);assert.equal((await snapshot('iris')).draft.attachment.text,original);
   assert.equal(provider.requests.length,0);done('occupied destination preserved two separate drafts and focus');
   stage='connection and first approval';await connectFromDraft('SYNTHETIC-R8-A');await expect(editor()).toHaveValue(paper);
-  await button('发送消息').click();await approve('记下这笔价格');assert.equal(provider.requests.length,2);
+  await button('发送消息').click();await reviewFromHistory(page,'记下这笔价格',true);
+  await expect.poll(async()=>(await snapshot('prices')).runs[0]?.state).toBe('completed');assert.equal(provider.requests.length,2);
   assert.equal(db.prepare('SELECT amount_minor FROM prices WHERE item=?').get('纸巾').amount_minor,1200);
   assert.ok(!JSON.stringify(provider.requests).includes('雪松页签'));done('save connection -> editable draft -> explicit send -> one approved paper receipt');
   stage='transfer and kill';await button('Iris 主会话').click();await expect(editor()).toHaveValue(mainText);await button('移至价格记录').click();

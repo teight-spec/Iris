@@ -12,3 +12,44 @@ test('MCP production HTTPS options pin public IPv4 with host TLS and never inher
 test('MCP fifth approved call is known unsent and cannot exceed durable root admission',async()=>{let remoteCalls=0;const r=new Runtime(temp(),{fixture:true,mcpClient:{call:async()=>{remoteCalls++;return {text:'synthetic',isError:false,untrustedRemoteText:true};}},transport:async function*(){yield {type:'tool',id:id(),name:'mcp_call',args:{toolName:'search_notes',inputJson:'{"query":"x"}'}};yield {type:'usage',input:10,output:10};yield {type:'done'};}});try{r.profileSet(p);r.mcpSet({endpoint:'http://127.0.0.1:5000/mcp',tool});const sent=r.command({id:id(),kind:'send',payload:{conversationId:'iris',text:'synthetic'}});for(let n=0;n<5;n++){await wait(()=>r.store.get("SELECT id FROM actions WHERE state='pending'"));const a=r.store.get("SELECT id FROM actions WHERE state='pending'");r.command({id:id(),kind:'approve',payload:{actionId:a.id,approved:true,originConversationId:'iris'}});}await wait(()=>r.store.get('SELECT state FROM runs WHERE id=?',sent.runId).state==='failed');assert.equal(remoteCalls,4);assert.equal(r.store.get("SELECT count(*) n FROM audits WHERE type='MCPAttemptClaimed'").n,4);assert.equal(r.store.get("SELECT count(*) n FROM actions WHERE state='remote_not_sent'").n,1);}finally{await r.close();}});
 
 test('MCP cancel interrupts in-flight DNS promptly and never opens a socket',async()=>{let sent=0;const client=new RemoteMCP({lookup:()=>new Promise(()=>{}),requestHTTPS:()=>{sent++;throw Error('must not dispatch');}}),control=new AbortController(),started=Date.now(),promise=client.list('https://public.example.com/mcp',control.signal);setTimeout(()=>control.abort(),15);await assert.rejects(()=>promise,{code:'MCP_CANCELLED'});assert.ok(Date.now()-started<500);assert.equal(sent,0);});
+
+test('a second call to the same MCP tool needs its own argument-bound approval', async () => {
+  const endpoint = await startMCP();
+  let turn = 0;
+  const r = new Runtime(temp(), {fixture:true, transport:async function*(_profile,ctx) {
+    if (ctx.messages.at(-1).role === 'tool') {
+      yield {type:'text',text:'处理完毕。'};
+    } else {
+      const query = ++turn === 1 ? '合成目录甲' : '合成目录乙';
+      yield {type:'tool',id:id(),name:'mcp_call',args:{toolName:'search_notes',inputJson:JSON.stringify({query})}};
+    }
+    yield {type:'usage',input:20,output:8};
+    yield {type:'done'};
+  }});
+  const calls = () => endpoint.requests.filter(entry=>entry.rpc.method==='tools/call');
+  const decide = (action,approved,signature=action.signature) => r.command({id:id(),kind:'approve',
+    payload:{actionId:action.id,originConversationId:'iris',expectedSignature:signature,approved}});
+  async function propose(text) {
+    const {runId} = r.command({id:id(),kind:'send',payload:{conversationId:'iris',text}});
+    await wait(()=>r.store.get("SELECT id FROM actions WHERE run_id=? AND state='pending'",runId));
+    return r.store.get('SELECT * FROM actions WHERE run_id=?',runId);
+  }
+  try {
+    r.profileSet(p);
+    r.mcpSet({endpoint:endpoint.endpoint,tool});
+    const first = await propose('查询第一个合成目录');
+    assert.equal(calls().length,0);
+    decide(first,true);
+    await wait(()=>r.store.get('SELECT state FROM runs WHERE id=?',first.run_id).state==='completed');
+    const second = await propose('查询第二个合成目录');
+    assert.notEqual(second.signature,first.signature);
+    assert.throws(()=>decide(second,true,first.signature),{code:'APPROVAL_UNVERIFIED'});
+    assert.equal(r.store.get('SELECT state FROM actions WHERE id=?',second.id).state,'pending');
+    decide(second,false);
+    await wait(()=>r.store.get('SELECT state FROM runs WHERE id=?',second.run_id).state==='completed');
+    assert.deepEqual(calls().map(entry=>entry.rpc.params.arguments),[{query:'合成目录甲'}]);
+  } finally {
+    await r.close();
+    await endpoint.close();
+  }
+});

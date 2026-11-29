@@ -106,6 +106,58 @@ export function messageRecord(store, {conversationId,messageId}) {
   return record;
 }
 
+const endedStates = new Set(['interrupted', 'cancelled', 'failed']);
+
+export function decisionNoticesFor({state, reason, actions = [], requests = []}) {
+  if (!endedStates.has(state)) return [];
+  const notes = [];
+  const hasAction = value => actions.some(action => action.state === value);
+  const hasRequest = value => requests.some(request => request.state === value);
+  if (typeof reason === 'string' && reason.includes('来源已更正')) {
+    notes.push({key:'correction', text:'资料已更正或撤回。引用旧资料的会话已停止未完成的工作。'});
+  }
+  if (hasAction('remote_unknown') || hasAction('remote_claimed')) {
+    notes.push({key:'remoteUnknown', text:'本机没有收到完整的工具回执。远端可能已经执行或计费，Iris 不会自动重发。'});
+  }
+  if (hasRequest('unknown') || hasRequest('claimed')) {
+    notes.push({key:'usageUnknown', text:'有模型请求的用量待核实，可能已经计费。'});
+  }
+  if (hasAction('remote_not_sent') || hasAction('approved_remote')) {
+    notes.push({key:'approvedNotSent', text:'有一项远程工具调用已获批准，发送前已停止。'});
+  }
+  if (hasAction('revoked')) {
+    notes.push({key:'revoked', text:'待核对的提议已撤回，仍可查看执行记录。'});
+  }
+  if (actions.some(action => action.type === 'mcp_call' && action.state === 'approved')) {
+    notes.push({key:'remoteReceived', text:'远程工具已返回回执，恢复任务时不会自动重复调用。'});
+  }
+  if (state === 'interrupted') {
+    if (hasRequest('settled')) notes.push({key:'settled', text:'已有模型请求返回用量。本机已记账，恢复时不会自动重发。'});
+    if (hasRequest('not_sent') || hasRequest('reserved')) {
+      notes.push({key:'notSent', text:'账本中有尚未发出的模型请求。'});
+    }
+    if (!notes.length) notes.push({key:'interrupted', text:'任务已中断。现有记录不足以确认请求的发送状态。'});
+  }
+  return notes;
+}
+
+// A page can contain many old tasks. Read distinct states once, including each task's direct handoffs.
+export function withDecisionNotices(store, runs) {
+  const ledgers = new Map(runs.filter(r => endedStates.has(r.state)).map(r => [r.id, {actions:[], requests:[]}]));
+  if (!ledgers.size) return runs;
+  const states = store.all(`WITH scope AS (
+    SELECT v.value AS owner, r.id FROM json_each(?) v JOIN runs r ON r.id=v.value OR r.parent_run=v.value
+  )
+  SELECT DISTINCT s.owner, 'actions' AS ledger, a.state, a.type FROM scope s JOIN actions a ON a.run_id=s.id
+  UNION ALL
+  SELECT DISTINCT s.owner, 'requests' AS ledger, q.state, NULL AS type FROM scope s JOIN requests q ON q.run_id=s.id`,
+    JSON.stringify([...ledgers.keys()]));
+  for (const row of states) ledgers.get(row.owner)[row.ledger].push({state:row.state, type:row.type});
+  return runs.map(run => ledgers.has(run.id)
+    ? {...run, decisionNotes:decisionNoticesFor({...run, ...ledgers.get(run.id)})}
+    : run);
+}
+
 export function presentMessages(store, rows) {
   // One lookup per visible page links old failures to their actual initiating message.
   const sources=rows.filter(row=>row.role==='user').map(row=>row.id);
@@ -114,7 +166,7 @@ export function presentMessages(store, rows) {
     const runs=store.all(`SELECT id,source_message,state,reason FROM runs
       WHERE conversation_id=? AND state IN('failed','cancelled','interrupted')
       AND source_message IN(SELECT value FROM json_each(?)) ORDER BY rowid`,rows[0].conversation_id,JSON.stringify(sources));
-    for(const run of runs) outcomes.set(run.source_message,run);
+    for(const run of withDecisionNotices(store,runs)) outcomes.set(run.source_message,run);
   }
   return rows.map(row => {
     const attachment = unpack(row.attachment);
@@ -144,6 +196,7 @@ export function taskRecord(store,{conversationId,runId}) {
   const requests=store.all(`SELECT q.* FROM requests q JOIN runs r ON r.id=q.run_id
     WHERE r.id=? OR r.parent_run=? ORDER BY q.rowid LIMIT 65`,run.id,run.id);
   return {kind:'task',state:run.state,reason:run.reason,at:run.created_at,goal:source?.body.slice(0,500),
+    decisionNotes:withDecisionNotices(store,[run])[0].decisionNotes ?? [],
     truncated:actions.length>64 || requests.length>64,
     actions:actions.slice(0,64).map(a=>{
       const args=unpack(a.args), external=a.type==='mcp_call';

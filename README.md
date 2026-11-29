@@ -4,6 +4,8 @@ Iris is a chat-first desktop assistant. A conversation can lead to a task, a sco
 
 R8 keeps an unsent request and its selected text file together on this Mac. A draft can move between Iris and the price conversation when the destination is empty. Reopening returns to the last writing conversation. If an input exceeds the connection’s context or budget, the draft stays editable. Saving a connection returns to the draft for explicit sending.
 
+While reading earlier messages, you can review current approvals without losing your place. Interrupted task records distinguish confirmed usage, uncertain requests, and actions stopped before dispatch.
+
 R7 introduced corrections at the original memory receipt. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
 
 ## Run locally
