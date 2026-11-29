@@ -90,6 +90,10 @@ test('delegate auto-dispatches with an openable scope receipt and does not ask w
   const attachment = JSON.parse(receipt.attachment);
   assert.equal(receipt.body.includes('你已允许'), false);
   assert.equal(attachment.status, '已派出');
+  assert.equal(receipt.body.startsWith('已交给 '), true);
+  const returned = JSON.parse(r.store.get("SELECT result FROM actions WHERE type='delegate' ORDER BY rowid DESC").result);
+  assert.doesNotMatch(returned.sharedContext, /批准/);
+  assert.doesNotMatch(r.store.get("SELECT body FROM messages WHERE attachment LIKE '%delegated_task%' ORDER BY rowid DESC").body, /明确批准|你已允许/);
   assert.equal(attachment.includeCurrentInput, true);
   assert.equal(attachment.attachmentName, 'note.txt');
   assert.equal(attachment.synthesizeResult, true);

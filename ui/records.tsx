@@ -5,7 +5,7 @@ import {Dialog, ErrorText, Icon} from './components';
 export type RecordSelection = {kind:'reply'|'memory'|'task'; id:string; cid:string};
 const when = (value?:string) => value ? new Date(value).toLocaleString('zh-CN',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
 const timeOnly = (value:string) => new Date(value).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
-const states: Record<string,string> = {current:'当前记录',updated:'已有更正',withdrawn:'已撤回',unknown:'版本待核实'};
+const states: Record<string,string> = {current:'当前记录',updated:'已有更正',withdrawn:'已撤回，仍可查',unknown:'版本待核实'};
 const operations: Record<string,string> = {pending:'等待确认', approved:'已执行', denied:'已拒绝',
   revoked:'授权失效 · 未执行', approved_remote:'已批准 · 等待发送', remote_not_sent:'已批准 · 未发送',
   remote_claimed:'已发起 · 等待回执', remote_unknown:'结果未知'};
@@ -14,10 +14,10 @@ const requests: Record<string,string> = {claimed:'等待回执',reserved:'已预
 export function MemorySlip({message,onOpen}:{message:Row;onOpen:()=>void}) {
   const state = message.memoryState ?? 'unknown';
   return <button type="button" className={'memory-slip '+state} onClick={onOpen}
-    aria-label={'查看记忆记录 · '+(state==='withdrawn'?'已撤回':message.attachment.body)}>
+    aria-label={'查看记忆记录 · '+(state==='withdrawn'?'已撤回，仍可查':message.attachment.body)}>
     <span className="slip-mark"><Icon name="memory" size={17}/></span>
     <span className="slip-content"><small>{states[state]}{message.recordedRevision?' · 第 '+message.recordedRevision+' 版':''}</small>
-      <strong>{state==='withdrawn'?'这条记忆已撤回':message.attachment.body}</strong></span>
+      <strong>{state==='withdrawn'?'这条记忆已撤回，仍可查':message.attachment.body}</strong></span>
     <Icon name="chevron" size={14}/>
   </button>;
 }
@@ -66,7 +66,7 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
             {record.facts.length===0&&!record.restrictedCount&&<p>这次没有记录到记忆引用。</p>}
             {record.facts.map((fact:Row,i:number)=><div className={'record-fact '+fact.state} key={i}>
               <small>{fact.revision?'当时第 '+fact.revision+' 版':'当时版本未知'} · {states[fact.state]}</small>
-              {fact.body?<p>{fact.body}</p>:<p>{fact.state==='withdrawn'?'这条记忆已撤回。':'当时的原文无法核验。'}</p>}
+              {fact.body?<p>{fact.body}</p>:<p>{fact.state==='withdrawn'?'这条记忆已撤回，仍可查。':'当时的原文无法核验。'}</p>}
               {fact.state==='updated'&&<p className="record-current">现为第 {fact.currentRevision} 版 · {fact.currentBody}</p>}
             </div>)}
             {!!record.restrictedCount&&<p>接收了 {record.restrictedCount} 条记忆引用。获准共享的内容可在本次交办中查看。</p>}
