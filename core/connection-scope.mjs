@@ -31,13 +31,46 @@ export function memoryInConnection(store, row, run) {
     explicitRefs(store,run,'memory_refs').some(ref=>ref.id===row.id && ref.revision===row.revision));
 }
 
-export function priceInConnection(store, row, run) {
-  const sourceIds=new Set([row.source_id,...Object.values(parse(row.field_sources)).map(field=>field?.sourceId)]);
-  return [...sourceIds].every(id=>{
-    if (typeof id!=='string') return false;
-    const src=store.get('SELECT conversation_id,segment FROM messages WHERE id=?',id);
-    return src && src.segment>=connectionFloor(store,src.conversation_id);
-  });
+// Shared by bounded price reads and correction/deletion admission. The alias p is
+// app-owned SQL, never supplied by model arguments.
+const safePriceFields="CASE WHEN length(p.field_sources)<=16000 AND json_valid(p.field_sources) THEN p.field_sources ELSE '{}' END";
+const priceSourceVisible=sourceId=>`EXISTS(SELECT 1 FROM messages source
+ JOIN conversations owner ON owner.id=source.conversation_id
+ LEFT JOIN meta floor ON floor.key='connection_floor:'||source.conversation_id
+ WHERE source.id=${sourceId} AND source.role='user' AND owner.kind IN('main','price')
+ AND (floor.value IS NULL OR (length(floor.value)>0 AND floor.value NOT GLOB '*[^0-9]*'
+ AND CAST(floor.value AS INTEGER)<=owner.segment))
+ AND source.segment>=CASE WHEN floor.value IS NULL THEN 0 ELSE CAST(floor.value AS INTEGER) END)`;
+const fieldSource="CASE WHEN field.type='object' THEN json_extract(field.value,'$.sourceId') ELSE NULL END";
+// An old correction may have overwritten primary source_id without retaining the
+// inherited fields' sources. It is compatible only while no ledger input is hidden,
+// or when every field we actually disclose now has independently verifiable lineage.
+const isolatedLedger=`EXISTS(SELECT 1 FROM messages ledger
+ JOIN conversations ledgerOwner ON ledgerOwner.id=ledger.conversation_id
+ WHERE ledger.role='user' AND ledgerOwner.kind IN('main','price')
+ AND NOT ${priceSourceVisible('ledger.id')})`;
+const completeInheritance=`NOT EXISTS(
+ SELECT 1 FROM json_each('["item","amount","currency","brand","spec","date","channel","unit"]') required
+ WHERE (required.value IN('item','amount','currency')
+ OR (required.value='brand' AND p.brand IS NOT NULL)
+ OR (required.value='spec' AND p.spec IS NOT NULL)
+ OR (required.value='date' AND p.date IS NOT NULL)
+ OR (required.value='channel' AND p.channel IS NOT NULL)
+ OR (required.value='unit' AND p.unit IS NOT NULL AND p.quantity IS NOT NULL
+ AND json_type(${safePriceFields},'$.quantity.sourceId')='text'))
+ AND json_type(${safePriceFields},'$.'||required.value||'.sourceId') IS NOT 'text')`;
+export const priceScopeSQL=`length(p.field_sources)<=16000 AND json_valid(p.field_sources)
+ AND json_type(${safePriceFields})='object'
+ AND ${priceSourceVisible('p.source_id')}
+ AND NOT EXISTS(SELECT 1 FROM json_each(${safePriceFields}) field
+ WHERE field.type!='object'
+ OR CASE WHEN field.type='object' THEN json_type(field.value,'$.sourceId') ELSE NULL END IS NOT 'text'
+ OR NOT ${priceSourceVisible(fieldSource)})
+ AND (p.revision=1 OR ${completeInheritance} OR NOT ${isolatedLedger})`;
+
+export function priceInConnection(store,row,run) {
+ return !!store.get(`SELECT 1 FROM prices p WHERE p.id=? AND p.revision=? AND ${priceScopeSQL}`,
+  row.id,row.revision);
 }
 
 export function checkArtifactSegment(store, artifact) {

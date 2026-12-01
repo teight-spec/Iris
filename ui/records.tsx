@@ -37,6 +37,7 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
     return ()=>{active=false;};
   },[selection.id,selection.cid,selection.kind,revision,reload]);
   const title=selection.kind==='task'?'执行记录':selection.kind==='memory'?'记忆记录':'回复依据';
+  const priceContext=selection.cid==='prices'&&record?.priceContext===true;
   const stale=!!editing && record?.current?.revision!==editing.revision;
   const edit=()=>{setError('');setNotice('');setEditing({body:record!.current.body,revision:record!.current.revision});};
   const save=async(event:React.FormEvent)=>{
@@ -57,10 +58,10 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
     {record&&<div className="record-sheet">
       <div className="record-dateline"><span>{record.actor||'本机记录'}</span><time>{when(record.at)}</time></div>
       {record.kind==='reply'&&<>
-        <section><h3>生成这条回复的模型</h3><p className="record-model">{record.model?.model??'原模型未记录'}</p>
-          {record.model&&<small>{record.model.host}</small>}
-          <p className="record-caption">{record.usage?'服务已报用量 · 输入 '+record.usage.input+' / 输出 '+record.usage.output+' token':'这次请求的实际用量未确认'}</p></section>
+        {priceContext&&<PriceLookupEvidence lookups={record.priceLookups}/>}
+        <section>{priceContext?<details><summary>模型与用量</summary><ReplyModelDetails record={record}/></details>:<ReplyModelDetails record={record}/>}</section>
         {record.input&&<section><details><summary>本次任务原话</summary><blockquote>{record.input}{record.inputTruncated?'…':''}</blockquote></details></section>}
+        {!priceContext&&<>
         <section><h3>这次请求关联的记忆</h3>
           {!record.contextRecorded?<p>没有可核验的上下文记录。</p>:<>
             {record.facts.length===0&&!record.restrictedCount&&<p>这次没有记录到记忆引用。</p>}
@@ -72,6 +73,7 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
             {!!record.restrictedCount&&<p>接收了 {record.restrictedCount} 条记忆引用。获准共享的内容可在本次交办中查看。</p>}
             {!!record.omitted&&<small>另有 {record.omitted} 条引用。</small>}
           </>}</section>
+        </>}
       </>}
       {record.kind==='memory'&&<>
         {record.state==='updated'&&record.recorded&&<section className="past-version"><h3>当时保存 · 第 {record.recorded.revision} 版</h3>
@@ -104,4 +106,58 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
     {!record&&!error&&<p role="status">正在读本机记录…</p>}
     <ErrorText>{error}</ErrorText>{notice&&<p role="status" className="record-notice">{notice}</p>}
   </Dialog>;
+}
+
+
+
+function ReplyModelDetails({record}:{record:Row}) {
+  return <><h3>生成这条回复的模型</h3><p className="record-model">{record.model?.model??'原模型未记录'}</p>
+    {record.model&&<small>{record.model.host}</small>}
+    <p className="record-caption">{record.usage?'服务已报用量 · 输入 '+record.usage.input+' / 输出 '+record.usage.output+' token':'这次请求的实际用量未确认'}</p></>;
+}
+
+type PriceEvidenceValue = {
+  item?:string; brand?:string|null; spec?:string|null; amount_minor?:number; currency?:string;
+  date?:string|null; quantity?:number|null; unit?:string|null; channel?:string|null; quantityKnown?:boolean;
+};
+type PriceEvidenceItem = {
+  state:'current'|'updated'|'withdrawn'|'unknown'; revision:number;
+  recorded?:PriceEvidenceValue; current?:PriceEvidenceValue;
+};
+type PriceLookupObservation = {items:PriceEvidenceItem[];hasMore:boolean;omittedAtLeast:number};
+
+function PriceLookupEvidence({lookups}:{lookups?:PriceLookupObservation[]|null}) {
+  return <section className="price-lookup-evidence" aria-label="本次查价"><h3>本次查价</h3>
+    {lookups==null?<p className="record-caption">这条历史回复没有可核验的查价记录。</p>
+      :lookups.length===0?<p className="record-caption">这次回复前没有查价记录。</p>
+      :lookups.map((lookup,index)=><div className="price-lookup-observation" key={index}>
+        {lookups.length>1&&<h4>第 {index+1} 次查价</h4>}
+        {lookup.items.length===0?<p className="record-caption">{lookup.hasMore||lookup.omittedAtLeast>0?'本次没有返回可展示的记录。':'已查价，未找到匹配记录。'}</p>
+          :<ul className="price-evidence-list">{lookup.items.map((item,i)=><li key={i} className={'price-evidence-item '+item.state}>
+            {item.state==='withdrawn'?<p className="price-evidence-unavailable">记录已撤回，明细不再显示。</p>
+              :item.state==='unknown'?<p className="price-evidence-unavailable">这条价格记录待核实。</p>
+              :item.state==='updated'?<>
+                <p className="price-evidence-status">已有更正 · 当时第 {item.revision} 版</p>
+                <div className="price-evidence-comparison">
+                  <div><h5>当时查到</h5><PriceEvidenceDetails value={item.recorded}/></div>
+                  <div><h5>当前记录</h5><PriceEvidenceDetails value={item.current}/></div>
+                </div>
+              </>:<><p className="price-evidence-status">当时第 {item.revision} 版 · 当前记录</p><PriceEvidenceDetails value={item.recorded??item.current}/></>}
+          </li>)}</ul>}
+        {(lookup.hasMore||lookup.omittedAtLeast>0)&&<p className="price-evidence-coverage">本次只返回了部分匹配记录。{lookup.omittedAtLeast>0?'另有至少 '+lookup.omittedAtLeast+' 条未展示。':''}</p>}
+      </div>)}
+  </section>;
+}
+
+function PriceEvidenceDetails({value}:{value?:PriceEvidenceValue}) {
+  if(!value)return <p className="price-evidence-unavailable">这份价格记录待核实。</p>;
+  const validAmount=typeof value.amount_minor==='number'&&Number.isSafeInteger(value.amount_minor)&&value.amount_minor>=0&&typeof value.currency==='string'&&/^[A-Z]{3}$/.test(value.currency);
+  const amount=validAmount?value.currency+' '+((value.amount_minor??0)/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2}):'金额待核实';
+  const quantityKnown=value.quantityKnown===true&&typeof value.quantity==='number'&&Number.isFinite(value.quantity)&&value.quantity>0;
+  return <div className="price-evidence-details">
+    <div className="price-evidence-heading"><strong>{value.item||'商品未记录'}</strong><span className="price-evidence-amount">{amount}</span></div>
+    <p className="price-evidence-shop">{value.channel?'店铺 · '+value.channel:'店铺未记录'}</p>
+    {(value.brand||value.spec)&&<p className="price-evidence-description">{[value.brand,value.spec].filter(Boolean).join(' · ')}</p>}
+    <p className="price-evidence-description">{quantityKnown?'数量 '+value.quantity+(value.unit?' '+value.unit:''):'数量未记录'}{value.date?' · 购买日期 '+value.date:''}</p>
+  </div>;
 }
