@@ -1,6 +1,140 @@
+import http from 'node:http';
+import https from 'node:https';
+import {lookup as lookupHost} from 'node:dns/promises';
 import {isDeepSeekFlash} from './deepseek-protocol.mjs';
+import {publicIPv4} from './mcp.mjs';
 import {object,text,integer,fail,hash} from './util.mjs';
-export function profileInput(p,{fixture=false}={}){object(p,['endpoint','model','inputPrice','outputPrice','contextTokens','outputTokens']);const url=new URL(text(p.endpoint,2048));if(url.username||url.password||url.hash||url.search||!(url.protocol==='https:'||fixture&&url.protocol==='http:'&&url.hostname==='127.0.0.1'))fail('ENDPOINT_INVALID','需要完整 HTTPS Chat Completions 地址');if(!fixture&&(url.hostname==='localhost'||url.hostname.endsWith('.local')||/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)||url.hostname.includes(':')))fail('ENDPOINT_INVALID','此版本仅支持明确选择的 HTTPS 域名');const model=text(p.model,150),contextTokens=integer(p.contextTokens??16000,2048,32000),outputTokens=integer(p.outputTokens??1024,64,4096);if(outputTokens>=contextTokens/2)fail('CONTEXT_LIMIT','输出上限应小于上下文的一半');for(const n of [p.inputPrice,p.outputPrice])if(typeof n!=='number'||!Number.isFinite(n)||n<0||n>10000)fail('PRICING_REQUIRED','请填写每百万 token 的人民币估算单价，未知时不发送');const value={endpoint:url.href,model,inputPrice:p.inputPrice,outputPrice:p.outputPrice,contextTokens,outputTokens};return {...value,fingerprint:hash(value)};}
+
+const LOOPBACK = /^(?:127(?:\.\d{1,3}){3}|\[::1\]|localhost)$/i;
+const profileFields = ['endpoint','model','inputPrice','outputPrice','contextTokens','outputTokens'];
+
+export function endpointInput(raw, {fixture=false, allowLoopback=false}={}) {
+ const value=text(raw,2048);
+ let url;
+ try { url=new URL(value); } catch { fail('ENDPOINT_INVALID','请输入完整的 Chat Completions 地址'); }
+ if (url.username || url.password || value.includes('#') || value.includes('?') ||
+     /^[a-z]+:\/\/[^/]*@/i.test(value)) {
+  fail('ENDPOINT_INVALID','地址中不能包含账号、查询参数或锚点');
+ }
+ const local=LOOPBACK.test(url.hostname);
+ if (local) {
+  if (!allowLoopback && !(fixture && url.hostname==='127.0.0.1'))
+   fail('ENDPOINT_INVALID','连接本机模型需要先勾选「允许连接本机模型」');
+  if (!['http:','https:'].includes(url.protocol))
+   fail('ENDPOINT_INVALID','本机模型服务需要使用 HTTP 或 HTTPS');
+  if (url.hostname==='localhost') url.hostname='127.0.0.1';
+ } else if (url.protocol!=='https:' || url.hostname.endsWith('.local') ||
+     url.hostname.endsWith('.localhost') || /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) ||
+     url.hostname.includes(':') || !url.hostname.includes('.')) {
+  fail('ENDPOINT_INVALID','请选择 HTTPS 域名，或明确允许访问本机回环地址');
+ }
+ return {url:url.href,local};
+}
+
+export function profileInput(p,{fixture=false}={}) {
+ object(p,[...profileFields,'allowLoopback','local']);
+ for (const key of ['allowLoopback','local'])
+  if (p[key]!==undefined && typeof p[key]!=='boolean') fail('INVALID_INPUT','连接范围格式不符');
+ const {url,local}=endpointInput(p.endpoint,{fixture,allowLoopback:p.allowLoopback===true});
+ if (p.local!==undefined && p.local!==local) fail('INVALID_INPUT','连接范围与地址不符');
+ const model=text(p.model,150);
+ const contextTokens=integer(p.contextTokens??16000,2048,32000);
+ const outputTokens=integer(p.outputTokens??1024,64,4096);
+ if (outputTokens>=contextTokens/2) fail('CONTEXT_LIMIT','输出上限应小于上下文的一半');
+ for (const cost of [p.inputPrice,p.outputPrice])
+  if (typeof cost!=='number' || !Number.isFinite(cost) || cost<0 || cost>10000)
+   fail('PRICING_REQUIRED','请填写每百万 token 的人民币估算单价，未知时不发送');
+ // Locality is derived from the endpoint. Retain published fingerprints for past requests and staged handoffs.
+ const value={endpoint:url,model,inputPrice:p.inputPrice,outputPrice:p.outputPrice,contextTokens,outputTokens};
+ if (local && p.allowLoopback===true) value.allowLoopback=true;
+ return {...value,local,fingerprint:hash(value)};
+}
+
+// This checks a receipt or persisted descriptor. It never connects, resolves, or admits a new endpoint.
+export function verifiedProfile(saved,options={}) {
+ if (!saved || typeof saved!=='object' || typeof saved.fingerprint!=='string') return null;
+ try {
+  const {fingerprint,local,allowLoopback,...input}=saved;
+  if (allowLoopback!==undefined && allowLoopback!==true) return null;
+  if (Object.keys(input).length!==profileFields.length || !profileFields.every(k=>Object.hasOwn(input,k))) return null;
+  const checked=profileInput({...input,...(local===undefined?{}:{local}),allowLoopback:allowLoopback===true},options);
+  if (profileFields.some(k=>input[k]!==checked[k])) return null;
+  const {fingerprint:canonical,...derived}=checked;
+  if (fingerprint===canonical || (local===checked.local && hash(derived)===fingerprint)) return checked;
+ } catch {}
+ return null;
+}
+
+function probeFailure(error) {
+ if (error?.name==='AbortError' || error?.name==='TimeoutError') return 'timeout';
+ const detail=String(error?.cause?.code || error?.code || error?.message || '');
+ if (detail==='ENDPOINT_SCOPE') return 'scope';
+ if (/ENOTFOUND|EAI_AGAIN/.test(detail)) return 'dns';
+ if (/ECONNREFUSED/.test(detail)) return 'refused';
+ if (/CERT|TLS|SSL|EPROTO|self.signed/i.test(detail)) return 'tls';
+ return 'unreachable';
+}
+
+const probeMessages={
+ timeout:'地址在 6 秒内没有回应',dns:'找不到这个域名',refused:'地址拒绝连接，服务可能还没有启动',
+ tls:'证书或 TLS 握手失败',scope:'地址没有解析到可核验的公网 IPv4，检查未建立连接',
+ unreachable:'服务器没有回应',cancelled:'地址检查已取消',
+};
+
+async function probeAddress(url,local,signal) {
+ if (local) return {address:url.hostname.replace(/^\[|\]$/g,''),family:url.hostname==='[::1]'?6:4};
+ let abort;
+ try {
+  const records=await Promise.race([
+   lookupHost(url.hostname,{all:true,family:4}),
+   new Promise((_,reject)=>{
+    abort=()=>reject(signal.reason);
+    signal.addEventListener('abort',abort,{once:true});
+    if(signal.aborted) abort();
+   }),
+  ]);
+  if (!records.length || records.some(r=>r.family!==4 || !publicIPv4(r.address)))
+   fail('ENDPOINT_SCOPE',probeMessages.scope);
+  return records[0];
+ } finally { if(abort) signal.removeEventListener('abort',abort); }
+}
+
+async function probeHeaders(url,local,signal) {
+ const record=await probeAddress(url,local,signal);
+ signal.throwIfAborted();
+ const transport=url.protocol==='http:'?http:https;
+ return new Promise((resolve,reject)=>{
+  const req=transport.request(url,{
+   method:'OPTIONS',signal,agent:false,family:record.family,autoSelectFamily:false,
+   lookup:(_name,opts,callback)=>opts.all?callback(null,[record]):callback(null,record.address,record.family),
+   headers:{accept:'application/json'},maxHeaderSize:16384,
+  },res=>{const status=res.statusCode;res.destroy();resolve(status);});
+  req.once('error',reject);
+  req.end();
+ });
+}
+
+export async function probeEndpoint(raw,{fixture=false,allowLoopback=false,fetchImpl,signal}={}) {
+ const {url,local}=endpointInput(raw,{fixture,allowLoopback});
+ const deadline=AbortSignal.timeout(6000);
+ const combined=signal?AbortSignal.any([signal,deadline]):deadline;
+ try {
+  combined.throwIfAborted();
+  let status;
+  if (fetchImpl) {
+   const response=await fetchImpl(url,{method:'OPTIONS',redirect:'error',signal:combined,headers:{accept:'application/json'}});
+   status=response.status;
+   await response.body?.cancel();
+  } else {
+   status=await probeHeaders(new URL(url),local,combined);
+  }
+  combined.throwIfAborted();
+  return {reachable:true,status,local,code:null,message:''};
+ } catch(error) {
+  const code=signal?.aborted?'cancelled':deadline.aborted?'timeout':probeFailure(error);
+  return {reachable:false,status:null,local,code,message:probeMessages[code]};
+ }
+}
 
 class ProtocolError extends Error {
  constructor(code,message) {
@@ -45,7 +179,7 @@ function usageEvent(value,{deepseek=false}={}) {
 }
 
 /** Only complete, identity-consistent responses can produce executable tools. */
-export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=false,replayRequired=false}={}) {
+export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=false,replayRequired=false,requiredModel}={}) {
  const decoder=new TextDecoder('utf-8',{fatal:true});
  const calls=new Map();
  let buffer='',frame=[],frameBytes=0,bytes=0;
@@ -74,6 +208,8 @@ export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=fa
   }
   responseId=data.id??responseId;
   responseModel=data.model??responseModel;
+  if (requiredModel!==undefined && responseModel!==requiredModel)
+   protocolFail('PROVIDER_IDENTITY','服务未确认绑定的模型 ID，未接受这段发言');
   const events=[];
   if(data.usage!==undefined&&data.usage!==null) {
    const usage=usageEvent(data.usage,{deepseek});
@@ -227,7 +363,10 @@ export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=fa
  yield {type:'done'};
 }
 
-export async function* chatStream(profile,request,{key,signal,fetchImpl=fetch,onProtocolAssistant,fixture=false}={}) {
+export async function* chatStream(profile,request,{key,signal,fetchImpl=fetch,onProtocolAssistant,fixture=false,requiredModel}={}) {
+ if (requiredModel!==undefined && (!LOOPBACK.test(new URL(profile.endpoint).hostname) ||
+     !profile.local || profile.model!==requiredModel || key || request.tools?.length))
+  fail('PROVIDER_IDENTITY','命名模型与本机绑定、权限或凭据不符，未发送');
  const deepseek=isDeepSeekFlash(profile,{fixture});
  if(signal?.aborted)fail('REQUEST_CANCELLED','请求已取消，未执行工具');
  const hasTools=Array.isArray(request.tools)&&request.tools.length>0;
@@ -260,5 +399,5 @@ export async function* chatStream(profile,request,{key,signal,fetchImpl=fetch,on
   fail(response.status===401?'AUTH_FAILED':response.status===429?'RATE_LIMITED':'PROVIDER_HTTP_'+response.status,
    '服务没有完成请求');
  if(!response.body)fail('PROVIDER_EMPTY','服务没有返回响应流');
- yield* parseChatSSE(response.body,{signal,onProtocolAssistant,deepseek,replayRequired:deepseek&&hasTools});
+ yield* parseChatSSE(response.body,{signal,onProtocolAssistant,deepseek,replayRequired:deepseek&&hasTools,requiredModel});
 }

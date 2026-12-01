@@ -1,3 +1,4 @@
+import {verifiedProfile} from './provider.mjs';
 import {fail, hash, parse, text} from './util.mjs';
 import {resolvePriceEvidence} from './price-evidence.mjs';
 import {reportedCache} from './request-usage.mjs';
@@ -53,7 +54,8 @@ function requestProfile(request) {
   const p = unpack(request?.profile_snapshot);
   if (!p || typeof p.endpoint !== 'string' || typeof p.model !== 'string') return null;
   const {fingerprint,...details} = p;
-  if (fingerprint !== request.profile_hash || hash(details) !== fingerprint) return null;
+  if (fingerprint !== request.profile_hash ||
+      (hash(details) !== fingerprint && !verifiedProfile(p,{fixture:true}))) return null;
   try { return {model:p.model, host:new URL(p.endpoint).host}; } catch { return null; }
 }
 

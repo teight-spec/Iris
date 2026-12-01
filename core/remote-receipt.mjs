@@ -1,5 +1,5 @@
 import {hash} from './util.mjs';
-import {profileInput} from './provider.mjs';
+import {verifiedProfile} from './provider.mjs';
 import {endpointInput,mcpConfig,inputArguments} from './mcp.mjs';
 import {connectionFloor,memoryInConnection,priceInConnection} from './connection-scope.mjs';
 
@@ -54,13 +54,6 @@ function auditRows(store,runId,type) {
  return rows.map(row=>({...row,detail:decode(row.detail)}));
 }
 
-function checkedProfile(value,options) {
- if(!plain(value)||typeof value.fingerprint!=='string')return null;
- const {fingerprint,...input}=value;
- const checked=profileInput(input,options);
- return checked.fingerprint===fingerprint?checked:null;
-}
-
 function requestForProposal(store,run,action,options) {
  const proposals=auditRows(store,run.id,'ActionProposed').filter(row=>row.detail?.actionId===action.id);
  if(proposals.length!==1)return null;
@@ -79,7 +72,7 @@ function requestForProposal(store,run,action,options) {
  if(typeof requestId!=='string'||allCompletions.filter(row=>row.detail.requestId===requestId).length!==1)return null;
  const request=store.get('SELECT * FROM requests WHERE id=? AND run_id=?',requestId,run.id);
  if(!request||!['settled','unknown'].includes(request.state))return null;
- const profile=checkedProfile(decode(request.profile_snapshot),options);
+ const profile=verifiedProfile(decode(request.profile_snapshot),options);
  if(!profile||profile.fingerprint!==request.profile_hash)return null;
  const claimed=auditRows(store,run.id,'RequestClaimed').filter(row=>row.detail?.requestId===requestId);
  const assembled=auditRows(store,run.id,'ContextAssembled').filter(row=>row.detail?.requestId===requestId);
@@ -137,9 +130,9 @@ function canDisclose(store,run,action,identity,profile,options,claimSequence) {
  if(owner.kind!=='main'||run.segment!==owner.segment||run.segment<connectionFloor(store,owner.id))return false;
  const source=store.get('SELECT * FROM messages WHERE id=? AND conversation_id=?',run.source_message,owner.id);
  if(!source||source.role!=='user'||source.segment!==run.segment)return false;
- const current=checkedProfile(profile,options);
+ const current=verifiedProfile(profile,options);
  const saved=store.get("SELECT value FROM meta WHERE key='profile'");
- const persisted=saved&&checkedProfile(decode(saved.value),options);
+ const persisted=saved&&verifiedProfile(decode(saved.value),options);
  const proposed=requestForProposal(store,run,action,options);
  if(!current||!persisted||!proposed||current.fingerprint!==persisted.fingerprint||
     current.fingerprint!==proposed.profile.fingerprint||proposed.assistant.segment!==run.segment||

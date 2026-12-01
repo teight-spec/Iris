@@ -1,5 +1,5 @@
 import {hash,fail} from './util.mjs';
-import {profileInput} from './provider.mjs';
+import {verifiedProfile} from './provider.mjs';
 import {connectionFloor,memoryInConnection,priceInConnection} from './connection-scope.mjs';
 import {checkedAttachment} from './composition.mjs';
 
@@ -32,10 +32,9 @@ function ownerFor(store,cid) {
 function checkedReceiver(store,profile,options) {
  try{
   if(!plain(profile)||typeof profile.fingerprint!=='string')invalid('RECEIVER');
-  const {fingerprint,...input}=profile;
-  const checked=profileInput(input,options);
-  const saved=read(store,'profile');
-  if(checked.fingerprint!==fingerprint||!saved||!same(saved,profile))invalid('RECEIVER');
+  const checked=verifiedProfile(profile,options);
+  const saved=verifiedProfile(read(store,'profile'),options);
+  if(!checked||!saved||!same(saved,checked))invalid('RECEIVER');
   return receiverFor(checked);
  }catch{invalid('RECEIVER');}
 }

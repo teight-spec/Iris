@@ -6,6 +6,8 @@ R8 keeps an unsent request and its selected text file together on this Mac. A dr
 
 In the price conversation, record a purchase with one-time approval, then ask about a product or shop. Open the lookup reply’s evidence to see the prices supplied to that request. Earlier replies show subsequent corrections and hide withdrawn receipt details. [Price-recall design and acceptance criteria](docs/price-recall.md)
 
+Save a task’s Markdown ledger from its execution record. It shows measured usage, uncertain costs and the current task’s artifact names. A parent task can include costs from authorized, directly delegated work and files explicitly returned to it. Memory entries contain local version references. The monthly ledger is available from Usage. Both exports use a native save dialog and leave existing files intact.
+
 While reading earlier messages, you can review current approvals without losing your place. On revision, Iris shows which actions returned, which were stopped before dispatch, and which still have an unknown result. New approval cannot silently repeat an unresolved remote action. [Recovery behavior and verification](docs/harness-recovery.md)
 
 R7 introduced corrections at the original memory receipt. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
@@ -15,6 +17,10 @@ When an older constraint has fallen outside the input window, choose the origina
 ## Run locally
 
 With the dependencies declared in `package.json` available, run `npm run build` and then `npm start`. Connect a supported provider in Settings to use model-backed chat. Iris opens without a configured provider.
+
+Iris connects to OpenAI-compatible Chat Completions endpoints. Settings can check an address with a cancellable, credential-free HTTP OPTIONS request. This checks reachability. Model compatibility and billing require separate verification.
+
+In Settings, bind each named room participant to an exact model ID listed by a service on this Mac. Sarah, Eliza, Vesper and Pip remain unavailable until bound individually. A named speaker sends to that binding, checks the model ID on its completion stream and pauses if the binding changes. A local-only room can run without an Iris cloud connection. Iris restricts its connections for these seats to loopback. The local service controls its own upstream routing. Restoring a backup requires binding the seats again.
 
 Run `npm test` for the synthetic core suite. For R8, run `node scripts/qa-compose.mjs dev /tmp/iris-r8-evidence` after building. To test a specific built app, replace `dev` with `package` and append the full path to the bundle. These native checks launch only an isolated fixture and a loopback provider. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
 
