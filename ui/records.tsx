@@ -1,5 +1,5 @@
 import {usageCount,measuredNumber,RequestMeterDetails} from './usage-view';
-import React, {useEffect, useState, useRef} from 'react';
+import React, {useEffect, useLayoutEffect, useState, useRef} from 'react';
 import {api, command, Row, stateName} from './api';
 import {Dialog, ErrorText, Icon} from './components';
 
@@ -23,9 +23,29 @@ export function MemorySlip({message,onOpen}:{message:Row;onOpen:()=>void}) {
   </button>;
 }
 
-export function ConversationRecord({selection,revision,close,changed}:{selection:RecordSelection;
-  revision?:string;close:()=>void;changed:()=>Promise<void>}) {
-  const [record,setRecord]=useState<Row|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+type RecordProps = {selection:RecordSelection; revision?:string; close:()=>void; changed:()=>Promise<void>};
+
+export function ConversationRecord({selection,revision,close,changed}:RecordProps) {
+  const [receipt,setReceipt]=useState<string|null>(null),[busy,setBusy]=useState(false);
+  const originIndex=useRef<number|null>(null);
+  const active:RecordSelection=receipt ? {cid:selection.cid,kind:'memory',id:receipt} : selection;
+  const title=active.kind==='task'?'执行记录':active.kind==='memory'?'记忆记录':'回复依据';
+  const back=()=>setReceipt(null);
+  return <Dialog title={title} close={receipt?back:close} busy={busy} className="record-dialog">
+    <RecordContents key={active.id} selection={active} revision={revision} changed={changed}
+      busy={busy} setBusy={setBusy} back={receipt?back:undefined} originIndex={originIndex.current}
+      inspect={(id,index)=>{originIndex.current=index;setReceipt(id);}}/>
+  </Dialog>;
+}
+
+type ReviewProps = Omit<RecordProps,'close'> & {busy:boolean;setBusy:(value:boolean)=>void;
+  back?:()=>void; originIndex:number|null; inspect:(receiptId:string,index:number)=>void};
+
+function RecordContents({selection,revision,changed,busy,setBusy,back,originIndex,inspect}:ReviewProps) {
+  const [record,setRecord]=useState<Row|null>(null),[error,setError]=useState('');
+  const [withdrawal,setWithdrawal]=useState<{body:string;revision:number;fingerprint:string}|null>(null);
+  const firstFocus=useRef(false),backControl=useRef<HTMLButtonElement>(null),factOrigin=useRef<HTMLDivElement>(null);
+  const withdrawControl=useRef<HTMLButtonElement>(null), resultNotice=useRef<HTMLParagraphElement>(null);
   const [editing,setEditing]=useState<{body:string;revision:number}|null>(null),[notice,setNotice]=useState('');
   const [reload,setReload]=useState(0),[ledgerNotice,setLedgerNotice]=useState('');
   const commandKey=useRef({signature:'',id:''});
@@ -37,7 +57,39 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
     void load.then(value=>{if(active) setRecord(value);}).catch(e=>{if(active){setRecord(null);setError(e.message);}});
     return ()=>{active=false;};
   },[selection.id,selection.cid,selection.kind,revision,reload]);
-  const title=selection.kind==='task'?'执行记录':selection.kind==='memory'?'记忆记录':'回复依据';
+  useLayoutEffect(()=>{
+    if(!record || firstFocus.current)return;
+    firstFocus.current=true;
+    if(back)backControl.current?.focus();
+    else if(originIndex!==null){
+      const origin=factOrigin.current;
+      (origin?.querySelector('button')??origin)?.focus();
+    }
+  },[record,back,originIndex]);
+  useEffect(()=>{if(notice)resultNotice.current?.focus();},[notice]);
+  const withdrawalStale=!!withdrawal && withdrawal.fingerprint!==record?.withdrawalFingerprint;
+  const beginWithdrawal=()=>{
+    if(!record?.editable || !record.withdrawalFingerprint)return;
+    setError('');setNotice('');
+    setWithdrawal({body:record.current.body,revision:record.current.revision,fingerprint:record.withdrawalFingerprint});
+  };
+  const cancelWithdrawal=()=>{
+    setWithdrawal(null);setError('');
+    requestAnimationFrame(()=>withdrawControl.current?.focus());
+  };
+  const confirmWithdrawal=async()=>{
+    if(!withdrawal || withdrawalStale || busy || !record?.editable)return;
+    const payload={conversationId:selection.cid,receiptId:selection.id,expectedRevision:withdrawal.revision,reviewFingerprint:withdrawal.fingerprint};
+    const signature=JSON.stringify(payload);
+    if(commandKey.current.signature!==signature)commandKey.current={signature,id:crypto.randomUUID()};
+    setBusy(true);setError('');
+    try{
+      await command('memory.withdraw',payload,commandKey.current.id);
+      setWithdrawal(null);setRecord(null);setNotice('记忆已撤回');
+      await changed();setReload(v=>v+1);
+    }catch(e){setError((e as Error).message);setReload(v=>v+1);}
+    finally{setBusy(false);}
+  };
   const priceContext=selection.cid==='prices'&&record?.priceContext===true;
   const stale=!!editing && record?.current?.revision!==editing.revision;
   const edit=()=>{setError('');setNotice('');setEditing({body:record!.current.body,revision:record!.current.revision});};
@@ -63,7 +115,8 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
     }catch(e){setError((e as Error).message);}
     finally{setBusy(false);}
   };
-  return <Dialog title={title} close={close} busy={busy} className="record-dialog">
+  return <>
+    {back&&<button type="button" className="record-back" ref={backControl} disabled={busy} onClick={back}>返回回复依据</button>}
     {record&&<div className="record-sheet">
       <div className="record-dateline"><span>{record.actor||'本机记录'}</span><time>{when(record.at)}</time></div>
       {record.kind==='reply'&&<>
@@ -79,10 +132,13 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
         <section><h3>这次请求关联的记忆</h3>
           {!record.contextRecorded?<p>没有可核验的上下文记录。</p>:<>
             {record.facts.length===0&&!record.restrictedCount&&<p>这次没有记录到记忆引用。</p>}
-            {record.facts.map((fact:Row,i:number)=><div className={'record-fact '+fact.state} key={i}>
+            {record.facts.map((fact:Row,i:number)=><div className={'record-fact '+fact.state} key={i}
+              ref={i===originIndex?factOrigin:undefined} tabIndex={-1}>
               <small>{fact.revision?'当时第 '+fact.revision+' 版':'当时版本未知'} · {states[fact.state]}</small>
               {fact.body?<p>{fact.body}</p>:<p>{fact.state==='withdrawn'?'这条记忆已撤回，原聊天仍可查。':'当时的原文无法核验。'}</p>}
               {fact.state==='updated'&&<p className="record-current">现为第 {fact.currentRevision} 版 · {fact.currentBody}</p>}
+              {selection.cid==='iris'&&fact.receiptId&&<button type="button" className="record-citation"
+                aria-label={'核对记忆 · '+fact.body} onClick={()=>inspect(fact.receiptId,i)}>核对记忆<Icon name="chevron" size={13}/></button>}
             </div>)}
             {!!record.restrictedCount&&<p>接收了 {record.restrictedCount} 条记忆引用。获准共享的内容可在本次交办中查看。</p>}
             {!!record.omitted&&<small>另有 {record.omitted} 条引用。</small>}
@@ -106,7 +162,15 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
           {stale&&record.editable&&<button type="button" onClick={()=>setEditing({...editing,revision:record.current.revision})}>已核对第 {record.current.revision} 版，保留我的修改</button>}
           <footer><button type="button" disabled={busy} onClick={()=>setEditing(null)}>取消</button>
             <button type="submit" className="primary" disabled={!record.editable||busy||stale||!editing.body.trim()||editing.body.trim()===record.current.body}>保存更正</button></footer>
-        </form>:record.editable&&<footer><button className="record-edit" onClick={edit}><Icon name="edit" size={15}/>更正这条记忆</button></footer>}
+        </form>:withdrawal?<section className="withdraw-review" aria-label="撤回确认">
+          <h3>撤回第 {withdrawal.revision} 版记忆？</h3><blockquote>{withdrawal.body}</blockquote>
+          <p>本会话和引用过这条记忆的会话将停止未完成的工作，待批准操作会失效。原聊天和已交付文件仍可查看。</p>
+          {withdrawalStale&&<p role="status">记录已有变化，请返回核对当前版本。</p>}
+          <footer><button type="button" autoFocus disabled={busy} onClick={cancelWithdrawal}>取消撤回</button>
+            <button type="button" className="primary" disabled={busy||withdrawalStale} onClick={()=>void confirmWithdrawal()}>确认撤回</button></footer>
+        </section>:record.editable&&<footer className="memory-controls">
+          <button type="button" ref={withdrawControl} disabled={busy} onClick={beginWithdrawal}>撤回这条记忆</button>
+          <button type="button" className="record-edit" disabled={busy} onClick={edit}><Icon name="edit" size={15}/>更正这条记忆</button></footer>}
       </>}
       {record.kind==='task'&&<><section><h3>{stateName[record.state]??'状态待核实'}</h3><p className="task-record-goal">{record.goal}</p>
         {record.decisionNotes?.map((note:Row)=><p className="uncertain-effect" key={note.key}>{note.text}</p>)}</section>
@@ -121,11 +185,9 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
           {ledgerNotice&&<small role="status">{ledgerNotice}</small>}</footer></>}
     </div>}
     {!record&&!error&&<p role="status">正在读本机记录…</p>}
-    <ErrorText>{error}</ErrorText>{notice&&<p role="status" className="record-notice">{notice}</p>}
-  </Dialog>;
+    <ErrorText>{error}</ErrorText>{notice&&<p role="status" tabIndex={-1} ref={resultNotice} className="record-notice">{notice}</p>}
+  </>;
 }
-
-
 
 function ReplyModelDetails({record}:{record:Row}) {
   return <><h3>生成这条回复的模型</h3><p className="record-model">{record.model?.model??'原模型未记录'}</p>

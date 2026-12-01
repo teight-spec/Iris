@@ -161,6 +161,17 @@ export class Runtime{
    next={abort:result.stopped};
    return {memoryId:result.memoryId,revision:result.revision,stopped:result.stopped};
  }
+ case 'memory.withdraw': {
+   object(p,['conversationId','receiptId','expectedRevision','reviewFingerprint']);
+   const record=messageRecord(this.store,{conversationId:p.conversationId,messageId:p.receiptId});
+   if(record.kind!=='memory'||!record.editable)fail('MEMORY_SCOPE','这条记忆已撤回或无法核验');
+   if(record.current.revision!==p.expectedRevision||record.withdrawalFingerprint!==p.reviewFingerprint)
+     fail('MEMORY_STALE','记忆或来源已改变，请重新核对后撤回');
+   const {stopped,scopes}=this.withdrawMemory(p.conversationId,record.current.id,p.expectedRevision,null);
+   this.store.audit(null,'MemoryWithdrawn',{memoryId:record.current.id,revision:p.expectedRevision+1,receiptId:p.receiptId,local:true});
+   next={abort:stopped,clearScopes:scopes};
+   return {withdrawn:true,revision:p.expectedRevision+1};
+ }
  case 'document.saveReply':{return saveReplyDocument(this.store,p);}
  case 'work.retryFirst':{
    object(p,['conversationId','runId','previewFingerprint']);
@@ -253,7 +264,7 @@ export class Runtime{
    return {newContext:true,...(selection?{selectionId:selection.selectionId,count:selection.count}:{})};
  }
  case 'role.edit':{object(p,['conversationId','name','purpose','avatar','expectedRevision']);const c=this.store.conversation(p.conversationId);if(c.kind!=='role'||c.revision!==p.expectedRevision)fail('ROLE_STALE','角色已改变，请重新核对');const name=text(p.name,40);this.validateRoleName(name,c.id);const purpose=text(p.purpose,4000),avatar=integer(p.avatar,1,6),ids=[];if(Buffer.byteLength(purpose)>4000)fail('ROLE_CONTEXT_LIMIT','角色设定超过本连接的上下文预算，请缩短');for(const r of this.store.all("SELECT id FROM runs WHERE conversation_id=? AND state NOT IN('completed','failed','cancelled','interrupted')",c.id))ids.push(...this.stopRows(r.id,'角色设定改变，旧工作停止'));this.store.run('UPDATE conversations SET name=?,purpose=?,avatar=?,revision=revision+1,epoch=epoch+1 WHERE id=?',name,purpose,avatar,c.id);next={abort:ids,clearFlash:c.id};return {updated:true};}
- default:fail('COMMAND_UNSUPPORTED','此操作没有开放');}});if(!prior&&next){if(next.clearFlash)this.flashTurns.clear(next.clearFlash);for(const rid of next.abort??[]){this.continuations.delete(rid);this.controllers.get(rid)?.abort();this.notifyParent(rid,false);}if(next.drive)queueMicrotask(()=>void this.launch(next.drive));if(!next.skipDispatch)this.dispatchQueued();}this.changed();return result;}
+ default:fail('COMMAND_UNSUPPORTED','此操作没有开放');}});if(!prior&&next){for(const scope of next.clearScopes??[])this.flashTurns.clear(scope);if(next.clearFlash)this.flashTurns.clear(next.clearFlash);for(const rid of next.abort??[]){this.continuations.delete(rid);this.controllers.get(rid)?.abort();this.notifyParent(rid,false);}if(next.drive)queueMicrotask(()=>void this.launch(next.drive));if(!next.skipDispatch)this.dispatchQueued();}this.changed();return result;}
  newRun(conversationId,messageId,{parent=null,root=null}={}){const c=this.store.conversation(conversationId),rid=id();this.store.run('INSERT INTO runs(id,root_id,conversation_id,source_message,parent_run,state,epoch,segment,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',rid,root??rid,conversationId,messageId,parent,'queued',c.epoch,c.segment,time(),time());this.store.audit(rid,'RunAccepted',{conversationId,parent});return rid;}
  stopRows(rid,reason,{deferContinuation=false}={}){const ids=[rid,...this.store.all('SELECT id FROM runs WHERE parent_run=?',rid).map(x=>x.id)];for(const x of ids){this.store.run("UPDATE runs SET state='cancelled',reason=?,updated_at=? WHERE id=? AND state NOT IN('completed','failed','cancelled','interrupted')",reason,time(),x);this.store.run("UPDATE actions SET state='revoked' WHERE run_id=? AND state='pending'",x);this.store.run("UPDATE actions SET state='remote_not_sent' WHERE run_id=? AND state IN('approved_remote','remote_preparing')",x);this.store.run("UPDATE messages SET status='partial' WHERE run_id=? AND status='streaming'",x);this.store.run("UPDATE requests SET state='unknown' WHERE run_id=? AND state='claimed'",x);this.store.run("UPDATE requests SET state='not_sent' WHERE run_id=? AND state='reserved'",x);this.store.run("UPDATE actions SET state='remote_unknown' WHERE run_id=? AND state='remote_claimed'",x);if(!deferContinuation)this.continuations.delete(x);}this.store.audit(rid,'LocalStop',{ids});return ids;}
  stop(rid,reason){const ids=this.store.tx(()=>this.stopRows(rid,reason));for(const x of ids){this.controllers.get(x)?.abort();this.notifyParent(x,false);}this.changed();}
@@ -400,6 +411,31 @@ export class Runtime{
  if(['correct_price','delete_price'].includes(name)){const old=this.store.get("SELECT * FROM prices WHERE id=? AND state='active'",args.recordId);if(!old||old.revision!==args.expectedRevision||!priceInConnection(this.store,old,r))fail('PRICE_STALE','记录不在当前连接的可核验范围');}
  if(name==='read_role_result'){const proof=roleReturnGrant(this.store,args.runId);if(proof.parent.id!==r.id||proof.parent.conversation_id!==r.conversation_id||this.store.conversation(r.conversation_id).epoch!==proof.parent.epoch||proof.child.state!=='completed'||proof.parent.segment<connectionFloor(this.store,r.conversation_id))fail('ROLE_RESULT_SCOPE','结果尚未完成或不属于本次已批准委派');}}
  readTool(name,args,r,state){if(name==='read_artifact'){const artifact=this.store.get('SELECT * FROM artifacts WHERE id=?',args.artifactId);if(!artifact)fail('ARTIFACT_SCOPE','附件不可用');checkArtifactSegment(this.store,artifact);let owner=artifact.conversation_id;if(owner===r.conversation_id&&this.store.conversation(owner).kind==='role'&&artifact.run_id!==r.id)fail('ARTIFACT_SCOPE','此成果属于另一项交办');if(owner!==r.conversation_id){const child=this.store.get('SELECT * FROM runs WHERE id=?',artifact.run_id),parent=child?.parent_run?this.store.get('SELECT * FROM runs WHERE id=?',child.parent_run):null;if(!parent||parent.id!==r.id||parent.conversation_id!==r.conversation_id||parent.epoch!==this.store.conversation(r.conversation_id).epoch||child.state!=='completed'||parent.segment<connectionFloor(this.store,r.conversation_id))fail('ARTIFACT_SCOPE','不能读取其他委派的附件');resolveRoleReturn(this.store,{conversationId:r.conversation_id,artifactId:artifact.id});}const result=readWorkArtifact(this.store,args.artifactId,owner);if(!result.current)return {id:result.id,current:false,reason:result.reason,bodyAvailable:false};inheritRunDependencies(this.store,r.id,result.dependencies);state.memoryRefs.push(...result.dependencies.memoryRefs);state.priceRefs.push(...result.dependencies.priceRefs);return result;}if(name==='read_role_result'){this.validateTool(name,args,r);const proof=roleReturnGrant(this.store,args.runId),child=proof.child,deps=runDependencies(this.store,child.id);inheritRunDependencies(this.store,r.id,deps);state.memoryRefs.push(...deps.memoryRefs);state.priceRefs.push(...deps.priceRefs);return {artifacts:this.store.all('SELECT id,filename FROM artifacts WHERE run_id=?',child.id),runId:child.id,role:proof.roleName,body:this.store.all("SELECT body FROM messages WHERE run_id=? AND role='assistant' AND status='complete' ORDER BY rowid",child.id).map(m=>m.body).join('\n').slice(0,24000),attribution:'角色原始返回，不是 Iris 综合'};}const query=text(args.query,1000),pattern='%'+query.replace(/[\\%_]/g,'\\$&')+'%';if(name==='recall'){const result=searchMemories(this.store,r.conversation_id,query,{minSegment:connectionFloor(this.store,r.conversation_id),allowed:explicitRefs(this.store,r,'memory_refs')});for(const m of result.items)state.memoryRefs.push({id:m.id,revision:m.revision});return {...result,omitted:result.omittedAtLeast,items:result.items.map(m=>({id:m.id,body:m.body,revision:m.revision,sourceId:m.source_id,purpose:m.purpose,createdAt:m.created_at,owner:m.owner})),scope:'当前会话明确保存的有效候选；未命中不代表事实不存在'};}const result=queryPrices(this.store,r,args);for(const p of result.items)state.priceRefs.push({id:p.id,revision:p.revision});return result;}
+ advanceMemoryEpochs(owner,memoryId) {
+   const scopes=new Set([owner]);
+   const linked=this.store.all(`SELECT DISTINCT m.conversation_id FROM messages m, json_each(m.memory_refs) ref
+     WHERE CASE WHEN ref.type='object' THEN json_extract(ref.value,'$.id') ELSE ref.value END=?`,memoryId);
+   for(const row of linked)scopes.add(row.conversation_id);
+   for(const cid of scopes)this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);
+   return [...scopes];
+ }
+ withdrawMemory(owner,memoryId,revision,exceptRun) {
+   const memory=this.store.get("SELECT * FROM memories WHERE id=? AND owner=? AND state='active'",memoryId,owner);
+   if(!memory||memory.revision!==revision)fail('MEMORY_STALE','记忆已改变');
+   this.store.run("UPDATE memories SET body='',state='deleted',revision=revision+1 WHERE id=?",memory.id);
+   this.store.run(`UPDATE actions SET args=?,result=? WHERE type='remember' AND json_valid(result)
+     AND json_extract(result,'$.memoryId')=?`,json({redacted:true}),json({memoryId,deleted:true}),memoryId);
+   this.store.run('INSERT OR IGNORE INTO suppressed VALUES(?,?,?)',memory.source_id,'memory_deleted',time());
+   this.store.run(`UPDATE actions SET args=? WHERE type='delegate' AND json_valid(args) AND (
+     EXISTS(SELECT 1 FROM json_each(args,'$.sharedMemoryRefs') ref
+       WHERE CASE WHEN ref.type='object' THEN json_extract(ref.value,'$.id') ELSE ref.value END=?)
+     OR EXISTS(SELECT 1 FROM json_each(args,'$.selectedMemories') ref
+       WHERE ref.type='object' AND json_extract(ref.value,'$.id')=?))`,
+     json({redacted:true,reason:'memory_deleted'}),memoryId,memoryId);
+   const scopes=this.advanceMemoryEpochs(owner,memoryId);
+   const stopped=this.invalidate(scopes,exceptRun??'',{deferContinuation:exceptRun===null});
+   return {stopped,scopes};
+ }
  correctMemory(owner,args,source,exceptRun) {
    const memory=this.shareableMemory(args.memoryId,owner);
    if (source.conversation_id!==owner || source.role!=='user') fail('MEMORY_SCOPE','更正来源必须是同一会话的原话');
@@ -410,10 +446,8 @@ export class Runtime{
    const revision=memory.revision+1;
    this.store.run('UPDATE memories SET body=?,source_id=?,source_hash=?,revision=?,created_at=? WHERE id=?',
      body,source.id,hash(source.body),revision,time(),memory.id);
-   const scopes=new Set([owner]);
-   for(const msg of this.store.all("SELECT DISTINCT m.conversation_id FROM messages m, json_each(m.memory_refs) ref WHERE CASE WHEN ref.type='object' THEN json_extract(ref.value,'$.id') ELSE ref.value END=?",memory.id)) scopes.add(msg.conversation_id);
-   for(const cid of scopes) this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);
-   const stopped=this.invalidate([...scopes],exceptRun??'');
+   const scopes=this.advanceMemoryEpochs(owner,memory.id);
+   const stopped=this.invalidate(scopes,exceptRun??'');
    this.store.message(owner,'system','记忆已更正',{runId:exceptRun??null,
      attachment:{type:'memory',memoryId:memory.id,revision,body,sourceId:source.id,source:source.body}});
    this.store.audit(exceptRun??null,'MemoryCorrected',{id:memory.id,revision,sourceId:source.id,local:!exceptRun});
@@ -438,11 +472,25 @@ export class Runtime{
  if(name==='create_artifact'){for(const ref of runDependencies(this.store,r.id).sourceRefs){const origin=this.store.get('SELECT body,attachment FROM messages WHERE id=?',ref.id);if(!origin||hash({body:origin.body,attachment:origin.attachment?parse(origin.attachment):null})!==ref.hash)fail('ARTIFACT_STALE','上游资料已改变，旧批准不执行');}for(const ref of args.dependencies?.memoryRefs??[]){const m=this.store.get('SELECT * FROM memories WHERE id=?',ref.id);if(!m||m.state!=='active'||m.revision!==ref.revision||hash(this.store.get('SELECT body FROM messages WHERE id=?',m.source_id)?.body??'')!==m.source_hash)fail('ARTIFACT_STALE','引用记忆已改变，旧批准不执行');}for(const ref of args.dependencies?.priceRefs??[]){const p=this.store.get('SELECT * FROM prices WHERE id=?',ref.id);if(!p||p.state!=='active'||p.revision!==ref.revision)fail('ARTIFACT_STALE','引用价格已改变，旧批准不执行');}const aid=id();this.store.run('INSERT INTO artifacts VALUES(?,?,?,?,?,?,?)',aid,r.conversation_id,r.id,args.filename,args.body,hash(args.body),time());recordArtifactProvenance(this.store,aid,r,args.dependencies??runDependencies(this.store,r.id));this.store.message(r.conversation_id,'system','附件已保存',{runId:r.id,attachment:{type:'artifact',artifactId:aid,filename:args.filename,bytes:Buffer.byteLength(args.body)}});return {artifactId:aid,filename:args.filename,sha256:hash(args.body),saved:true};}
  if(name==='remember'){const mid=id();this.store.run('INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,?)',mid,r.conversation_id,text(args.body,4000),source.id,hash(source.body),'personal_chat',1,'active',time());this.store.message(r.conversation_id,'system','已保存你确认的记忆',{runId:r.id,attachment:{type:'memory',memoryId:mid,revision:1,body:args.body,sourceId:source.id,source:source.body}});return {memoryId:mid,body:args.body,sourceId:source.id,scope:r.conversation_id,purpose:'personal_chat'};}
  if(name==='correct_memory')return this.correctMemory(r.conversation_id,args,source,r.id);
- if(name==='forget'){const m=this.store.get("SELECT * FROM memories WHERE id=? AND owner=? AND state='active'",args.memoryId,r.conversation_id);if(!m||m.revision!==args.expectedRevision)fail('MEMORY_STALE','记忆已改变');this.store.run("UPDATE memories SET body='',state='deleted',revision=revision+1 WHERE id=?",m.id);for(const a of this.store.all("SELECT * FROM actions WHERE type='remember' AND result IS NOT NULL")){if(parse(a.result)?.memoryId===m.id)this.store.run('UPDATE actions SET args=?,result=? WHERE id=?',json({redacted:true}),json({memoryId:m.id,deleted:true}),a.id);}this.store.run('INSERT OR IGNORE INTO suppressed VALUES(?,?,?)',m.source_id,'memory_deleted',time());this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',r.conversation_id);const scopes=new Set([r.conversation_id]);for(const msg of this.store.all('SELECT conversation_id,memory_refs FROM messages'))if(parse(msg.memory_refs).some(x=>(x.id??x)===m.id))scopes.add(msg.conversation_id);for(const cid of scopes)if(cid!==r.conversation_id)this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);for(const action of this.store.all("SELECT * FROM actions WHERE type='delegate'")){const values=parse(action.args);if(values.sharedMemoryRefs?.some(x=>(x.id??x)===m.id))this.store.run('UPDATE actions SET args=? WHERE id=?',json({redacted:true,reason:'memory_deleted'}),action.id);}const stopped=this.invalidate([...scopes],r.id);return {forgotten:true,sourceRetainedInUserHistory:true,physicalErasure:false,stopped};}
+ if(name==='forget'){
+   const {stopped}=this.withdrawMemory(r.conversation_id,args.memoryId,args.expectedRevision,r.id);
+   return {forgotten:true,sourceRetainedInUserHistory:true,physicalErasure:false,stopped};
+ }
  if(name==='record_price'){const pid=id();this.store.run('INSERT INTO prices VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',pid,text(args.item,200),args.brand??null,args.spec??null,Math.round(args.amount*100),args.currency,args.date??null,args.quantity??null,args.unit??null,args.channel??null,source.id,1,'active',time(),json(Object.fromEntries(Object.keys(args).map(key=>[key,{sourceId:source.id,basis:'user_confirmed_tool_argument'}]))));const value=this.store.get('SELECT * FROM prices WHERE id=?',pid);this.priceReceipt(r,value);return {recordId:pid,revision:1,quantityKnown:args.quantity!==undefined,sourceId:source.id};}
  if(name==='correct_price'||name==='delete_price'){const old=this.store.get("SELECT * FROM prices WHERE id=? AND state='active'",args.recordId);if(!old||old.revision!==args.expectedRevision)fail('PRICE_STALE','价格记录已改变');this.store.run('INSERT OR IGNORE INTO suppressed VALUES(?,?,?)',old.source_id,'price_revised',time());if(name==='delete_price'){for(const a of this.store.all("SELECT * FROM actions WHERE type IN('record_price','correct_price') AND result IS NOT NULL")){if(parse(a.result)?.recordId===old.id)this.store.run('UPDATE actions SET args=?,result=? WHERE id=?',json({redacted:true}),json({recordId:old.id,deleted:true}),a.id);}this.store.run("UPDATE prices SET item='',brand=NULL,spec=NULL,amount_minor=0,currency='',date=NULL,quantity=NULL,unit=NULL,channel=NULL,state='deleted',revision=revision+1 WHERE id=?",old.id);}else{const next={...old,...args};this.store.run('UPDATE prices SET item=?,amount_minor=?,currency=?,date=?,quantity=?,unit=?,channel=?,source_id=?,revision=revision+1 WHERE id=?',next.item,args.amount!==undefined?Math.round(args.amount*100):old.amount_minor,next.currency,next.date,next.quantity,next.unit,next.channel,source.id,old.id);const sources={...parse(old.field_sources),...Object.fromEntries(Object.keys(args).filter(key=>!['current','recordId','expectedRevision'].includes(key)).map(key=>[key,{sourceId:source.id,basis:'user_confirmed_tool_argument'}]))};this.store.run('UPDATE prices SET field_sources=? WHERE id=?',json(sources),old.id);this.priceReceipt(r,this.store.get('SELECT * FROM prices WHERE id=?',old.id));}for(const cid of ['iris','prices'])this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);const scopes=new Set(['iris','prices']);for(const msg of this.store.all('SELECT conversation_id,price_refs FROM messages'))if(parse(msg.price_refs).some(x=>(x.id??x)===old.id))scopes.add(msg.conversation_id);for(const cid of scopes)if(!['iris','prices'].includes(cid))this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);const stopped=this.invalidate([...scopes],r.id);return {recordId:old.id,revision:old.revision+1,deleted:name==='delete_price',originalChatRetained:true,stopped};}
  fail('TOOL_UNSUPPORTED','工具没有实现');}
- invalidate(scopes,except){const stopped=[];for(const cid of scopes){this.flashTurns.clear(cid);for(const other of this.store.all("SELECT id FROM runs WHERE conversation_id=? AND id<>? AND state NOT IN('completed','cancelled','failed','interrupted')",cid,except))stopped.push(...this.stopRows(other.id,'来源已更正或删除，旧工作停止'));this.store.run("UPDATE actions SET state='revoked' WHERE conversation_id=? AND run_id<>? AND state='pending'",cid,except);}return stopped;}
+ invalidate(scopes,except,{deferContinuation=false}={}) {
+   const stopped=new Set();
+   for(const cid of scopes){
+     if(!deferContinuation)this.flashTurns.clear(cid);
+     const active=this.store.all("SELECT id FROM runs WHERE conversation_id=? AND id<>? AND state NOT IN('completed','cancelled','failed','interrupted')",cid,except);
+     for(const other of active){
+       for(const rid of this.stopRows(other.id,'来源已更正或删除，旧工作停止',{deferContinuation}))stopped.add(rid);
+     }
+     this.store.run("UPDATE actions SET state='revoked' WHERE conversation_id=? AND run_id<>? AND state='pending'",cid,except);
+   }
+   return [...stopped];
+ }
  priceReceipt(r,value){this.store.message(r.conversation_id,'system','价格记录已提交',{runId:r.id,attachment:{type:'price_receipt',record:value,quantityKnown:value.quantity!==null,sourceId:value.source_id}});}
  artifact(aid,conversationId){
   const id=text(aid,100);

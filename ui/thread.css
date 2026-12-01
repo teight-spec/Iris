@@ -101,6 +101,13 @@
 .record-sheet summary {cursor:pointer;min-height:27px}
 .record-sheet blockquote {margin:4px 0 7px;padding:6px 12px;border-left:2px solid #b7a7c4;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);max-height:160px;overflow:auto}
 .record-fact+.record-fact {margin-top:15px}
+.record-citation,.record-back {color:var(--accent);background:transparent;border:0;box-shadow:none;padding:4px 0;min-height:32px}
+.record-citation {display:inline-flex;gap:3px;align-items:center;font-size:13px}
+.record-back {margin:0 0 6px}
+.record-citation:hover,.record-back:hover {text-decoration:underline}
+.record-sheet .memory-controls,.record-sheet .withdraw-review footer {flex-wrap:wrap}
+.record-sheet .withdraw-review {border-top:1px solid var(--rule);padding-top:14px}
+.withdraw-review p {font-size:13px}
 .record-current,.record-notice {color:#584779}
 .record-sheet footer {display:flex;justify-content:flex-end;gap:8px;margin:10px 0 0}
 .record-edit {color:var(--accent);border-color:#c7bace;background:#fffefc}

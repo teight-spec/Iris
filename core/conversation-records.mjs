@@ -26,10 +26,10 @@ function receiptVersion(store, row, attachment) {
 }
 
 function activeMemory(store, owner, id) {
-  const row = store.get(`SELECT m.*, s.body AS original, s.conversation_id AS originOwner
+  const row = store.get(`SELECT m.*, s.body AS original, s.conversation_id AS originOwner, s.role AS sourceRole
     FROM memories m LEFT JOIN messages s ON s.id=m.source_id WHERE m.owner=? AND m.id=?`, owner, id);
   if (!row || row.state !== 'active') return {state: row?.state === 'deleted' ? 'withdrawn' : 'unknown'};
-  if (row.originOwner !== owner || typeof row.original !== 'string' || hash(row.original) !== row.source_hash) {
+  if (row.originOwner !== owner || row.sourceRole !== 'user' || typeof row.original !== 'string' || hash(row.original) !== row.source_hash) {
     return {state: 'unknown'};
   }
   return {state: 'active', id:row.id, body:row.body, revision:row.revision, sourceId:row.source_id,
@@ -48,8 +48,11 @@ function memoryRecord(store, row, attachment) {
     current.body === attachment.body ? 'current' : current.revision > recordedRevision ? 'updated' : 'unknown';
   const recorded = verified && current.state !== 'withdrawn'
     ? {body:attachment.body, source:original.body, revision:recordedRevision, at:original.created_at} : null;
-  return {kind:'memory', id:row.id, state, at:row.created_at, recorded, current,
-    editable:!!recorded && ['updated','current'].includes(state) && store.conversation(owner).kind === 'main'};
+  const editable = !!recorded && ['updated','current'].includes(state) && store.conversation(owner).kind === 'main';
+  // Bind the local decision to the exact receipt and current source displayed in the review.
+  const withdrawalFingerprint = editable ? hash(['memory.withdraw', owner, row.id, recordedRevision,
+    current.id, current.revision, current.sourceId, current.source, current.body]) : null;
+  return {kind:'memory', id:row.id, state, at:row.created_at, recorded, current, editable, withdrawalFingerprint};
 }
 
 // Immutable request attribution. Never substitute today's settings or another message in the run.
