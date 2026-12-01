@@ -9,7 +9,7 @@
     "node": ">=22.22.0"
   },
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-copy-verifier.mjs",
     "start": "electron electron/main.cjs",
     "test": "node --test tests/*.test.mjs",
     "test:context": "node --test tests/context-handoff.test.mjs tests/context-handoff-journey.test.mjs tests/context-handoff-interruption.test.mjs tests/flash-continuity.test.mjs",

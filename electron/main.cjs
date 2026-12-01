@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,ipcMain,session,dialog,safeStorage,nativeImage}=require('electron');const {join,resolve,basename}=require('node:path');const {pathToFileURL}=require('node:url');
+const {app,BrowserWindow,ipcMain,session,dialog,safeStorage,nativeImage}=require('electron');const {join,resolve}=require('node:path');const {pathToFileURL}=require('node:url');
 const {createProbeController}=require('./address-check.cjs');
 const {saveLedger}=require('./save-ledger.cjs');
 const addressCheck=createProbeController();
@@ -31,6 +31,8 @@ if(!data){
  vault=new CredentialVault(join(data,'vault'),process.platform==='darwin'?safeStorage:null);restoreRootKnown=true;runtime=new Runtime(activeStore,options);const {Rooms}=await import(pathToFileURL(join(root,'core/rooms.mjs')).href);rooms=new Rooms(runtime);const {Dictation}=await import(pathToFileURL(join(root,'core/dictation.mjs')).href);dictation=new Dictation(runtime);}catch(e){startupError=typeof e.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(e.code)?e.code:'STARTUP_FAILED';console.error('[Iris startup] '+startupError);}
  const {probeEndpoint}=await import(pathToFileURL(join(root,'core/provider.mjs')).href);
  const {readSelectedText}=await import(pathToFileURL(join(root,'core/local-text.mjs')).href);
+ const copyReader=require('./verify-copy.cjs');
+ const copyHelper=app.isPackaged?join(process.resourcesPath,'..','Helpers','iris-copy-check'):join(root,'dist','native','iris-copy-check');
  const pageURL=pathToFileURL(join(root,'dist/index.html')).href;
  const ownFrame=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame&&e.senderFrame.url===pageURL;
  ipcMain.on('iris:drafts-ready',e=>{if(ownFrame(e)&&!rendererReady){rendererReady=true;console.info('[Iris lifecycle] WINDOW_READY');}});
@@ -76,5 +78,18 @@ case 'poster.preview':case 'poster.save':{
     choose:options=>dialog.showSaveDialog(win,options),active:()=>!closing&&!maintenance&&!startupError,
     decode:bytes=>nativeImage.createFromBuffer(bytes)
   });break;
-}case 'artifact.read':{const a=runtime.artifact(payload.artifactId,payload.conversationId);const {reviewLocalArtifact}=await import(pathToFileURL(join(root,'core/file-delivery.mjs')).href);result=reviewLocalArtifact(runtime.store,a);break;}case 'artifact.save':{const a=runtime.artifact(payload.artifactId),chosen=await dialog.showSaveDialog(win,{title:'保存附件副本',defaultPath:a.filename,filters:[{name:'文本附件',extensions:[a.filename.toLowerCase().endsWith('.md')?'md':'txt']}]});if(chosen.canceled){result={cancelled:true};break;}if(closing||maintenance||startupError)throw Object.assign(new Error('当前状态已改变，未写入文件'),{code:'STATE_CHANGED'});const {durableFile}=await import(pathToFileURL(join(root,'core/secure-io.mjs')).href);durableFile(chosen.filePath,Buffer.from(a.body,'utf8'));result={saved:true,filename:basename(chosen.filePath),sha256:a.sha256};break;}case 'attachment.choose':{const chosen=await dialog.showOpenDialog(win,{title:'选择本次消息附带的文本',properties:['openFile'],filters:[{name:'文本资料',extensions:['txt','md','csv','json']} ]});if(chosen.canceled){result={cancelled:true};break;}result=readSelectedText(chosen.filePaths[0]);break;}default:throw Object.assign(new Error('此能力未开放'),{code:'METHOD_DENIED'});}return {ok:true,result};}catch(e){const code=e.code&&/^[A-Z_0-9]+$/.test(e.code)?e.code:'LOCAL_FAILED';return {ok:false,error:{code,message:code==='LOCAL_FAILED'?'本地操作未完成，请保留当前输入':e.message}};}finally{inFlight.delete(ticket);}});
+}case 'artifact.read':{const a=runtime.artifact(payload.artifactId,payload.conversationId);const {reviewLocalArtifact}=await import(pathToFileURL(join(root,'core/file-delivery.mjs')).href);result={...reviewLocalArtifact(runtime.store,a),copyVerificationAvailable:copyReader.readerAvailable(copyHelper)};break;}case 'artifact.exportHistory':{
+  const {exportHistory}=await import(pathToFileURL(join(root,'core/export-receipts.mjs')).href);
+  const {object,text}=await import(pathToFileURL(join(root,'core/util.mjs')).href);
+  object(payload,['artifactId','conversationId','before']);
+  const a=runtime.artifact(payload.artifactId,text(payload.conversationId,100));
+  result=exportHistory(runtime.store,a,payload.before);break;
+}case 'artifact.save':case 'artifact.verifyCopy':{
+  const {handleArtifactCopy}=await import(pathToFileURL(join(root,'core/artifact-copies.mjs')).href);
+  result=await handleArtifactCopy(kind,payload,{currentRuntime:()=>runtime,
+    available:()=>!closing&&!preparing&&!maintenance&&!startupError&&ownFrame(event),
+    saveDialog:options=>dialog.showSaveDialog(win,options),openDialog:options=>dialog.showOpenDialog(win,options),
+    canVerify:copyReader.readerAvailable(copyHelper),verify:(path,bytes,digest)=>copyReader.verifyCopy(copyHelper,path,bytes,digest)});
+  break;
+}case 'attachment.choose':{const chosen=await dialog.showOpenDialog(win,{title:'选择本次消息附带的文本',properties:['openFile'],filters:[{name:'文本资料',extensions:['txt','md','csv','json']} ]});if(chosen.canceled){result={cancelled:true};break;}result=readSelectedText(chosen.filePaths[0]);break;}default:throw Object.assign(new Error('此能力未开放'),{code:'METHOD_DENIED'});}return {ok:true,result};}catch(e){const code=e.code&&/^[A-Z_0-9]+$/.test(e.code)?e.code:'LOCAL_FAILED';return {ok:false,error:{code,message:code==='LOCAL_FAILED'?'本地操作未完成，请保留当前输入':e.message}};}finally{inFlight.delete(ticket);}});
  win=new BrowserWindow({width:1440,height:960,minWidth:320,minHeight:600,title:'Iris',titleBarStyle:'hiddenInset',backgroundColor:'#f8f7f5',webPreferences:{preload:join(__dirname,'preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,spellcheck:false}});win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',(e,url)=>{if(url!==pageURL)e.preventDefault();});win.webContents.on('will-attach-webview',e=>e.preventDefault());await win.loadURL(pageURL);win.on('close',e=>{e.preventDefault();void shutdown();});});app.on('before-quit',e=>{e.preventDefault();void shutdown();});app.on('window-all-closed',()=>void shutdown());}

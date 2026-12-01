@@ -1,3 +1,4 @@
+import {exportReview} from './export-receipts.mjs';
 import {artifactTask} from './work.mjs';
 import {resolveRoleReturn} from './role-return.mjs';
 import {replyDocumentOrigin} from './reply-document.mjs';
@@ -38,6 +39,6 @@ export function reviewLocalArtifact(store,artifact) {
   }
   let replyOrigin=null,replyOriginUnavailable=false;
   try { replyOrigin=replyDocumentOrigin(store,artifact); } catch { replyOriginUnavailable=true; }
-  return {...artifact,task,returnedFile,replyOrigin,replyOriginUnavailable,returnOrigin:origin?.verified?origin:null,
+  return {...artifact,exportReview:exportReview(artifact),task,returnedFile,replyOrigin,replyOriginUnavailable,returnOrigin:origin?.verified?origin:null,
     returnOriginUnavailable:origin?.verified===false};
 }

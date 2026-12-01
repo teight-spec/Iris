@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {join,resolve,dirname,relative,isAbsolute} from 'node:path';
 import {existsSync,mkdtempSync,mkdirSync,readFileSync,writeFileSync,readdirSync,lstatSync,cpSync,rmSync,renameSync,symlinkSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {buildCopyVerifier} from './build-copy-verifier.mjs';
 import {generateIcon,shaFile} from './mac-icon.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
 const run=(exe,args,options={})=>{try{return execFileSync(exe,args,{encoding:'utf8',timeout:180000,stdio:['ignore','pipe','pipe'],...options}).trim();}catch(error){throw Error('Local build command failed: '+exe+' '+args.join(' ')+'\n'+String(error.stdout??'').slice(-6000)+'\n'+String(error.stderr??error.message).slice(-6000));}};
@@ -42,23 +43,30 @@ function admitRuntime(app,kind,receiptFile,expectedVersion){
  const framework=join(app,'Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/Info.plist');
  const version=run('/usr/bin/plutil',['-extract','CFBundleVersion','raw',framework]);
  if(version!==expectedVersion)throw Error('Runtime does not match pinned Electron '+expectedVersion);
+ const helpers=join(app,'Contents/Helpers'),helperDirectory=lstatSync(helpers,{throwIfNoEntry:false});
+ if(helperDirectory&&!helperDirectory.isDirectory())throw Error('Unexpected runtime Helpers directory');
+ const reader=join(helpers,'iris-copy-check'),readerState=lstatSync(reader,{throwIfNoEntry:false});
  let receipt=null;
  if(kind==='sdk'){
   if(!receiptFile||!isAbsolute(receiptFile))throw Error('SDK shell requires absolute --runtime-receipt');
   receipt=JSON.parse(readFileSync(receiptFile,'utf8'));
   if((receipt.cdHash??receipt.codeDirectoryHash)!==signed.cdHash||receipt.arch!=='arm64'||!(receipt.adHocVerified??receipt.adHocSignatureVerified))throw Error('SDK shell signature or architecture differs from its receipt');
   sameTree(join(app,'Contents/Resources/app'),receipt.productFiles??receipt.files??{});
+  if(readerState||receipt.copyVerifierSha256){
+   if(!readerState?.isFile()||shaFile(reader)!==receipt.copyVerifierSha256)throw Error('Copy verifier differs from reviewed SDK receipt');
+  }
   const notices=receipt.licenses??receipt.licenseSha256;
   if(!notices||!Object.keys(notices).length)throw Error('SDK shell license manifest is missing');
   sameTree(join(app,'Contents/Resources/licenses'),notices);
  }else{
+  if(readerState)throw Error('Unexpected copy verifier in stock runtime');
   if(existsSync(join(app,'Contents/Resources/app')))throw Error('Application payload present: use reviewed SDK mode and receipt');
   if(!/^Authority=Developer ID Application:/m.test(signed.description)||!/^TeamIdentifier=[A-Z0-9]+$/m.test(signed.description))throw Error('Standard Electron must retain its valid Developer ID signature; adhoc shells require reviewed SDK mode');
  }
  return {app,kind,arch,version,executable,cdHash:signed.cdHash,receiptSha256:receiptFile?shaFile(receiptFile):null,signatureDescription:signed.description};
 }
 export function allowedProductFile(name){
- return /^(core\/[a-z][a-z0-9-]*\.mjs|core\/schema\.sql|electron\/[a-z][a-z0-9-]*\.(cjs|json)|ui\/[a-z][a-z0-9-]*\.(tsx|ts|css)|ui\/env\.d\.ts|assets\/icon\.svg|scripts\/(package-mac\.mjs|mac-icon\.mjs|render-icon\.swift|verify-icon\.swift|publish-mac\.swift)|package\.json|package-lock\.json|index\.html|tsconfig\.json|vite\.config\.ts)$/.test(name);
+ return /^(core\/[a-z][a-z0-9-]*\.mjs|core\/schema\.sql|electron\/[a-z][a-z0-9-]*\.(cjs|json)|ui\/[a-z][a-z0-9-]*\.(tsx|ts|css)|ui\/env\.d\.ts|assets\/icon\.svg|native\/verify-copy\.c|scripts\/(build-copy-verifier\.mjs|package-mac\.mjs|mac-icon\.mjs|render-icon\.swift|verify-icon\.swift|publish-mac\.swift)|package\.json|package-lock\.json|index\.html|tsconfig\.json|vite\.config\.ts)$/.test(name);
 }
 export function sourceProjection(root,manifestFile){
  let files,head=null,headEntries=new Map();
@@ -72,7 +80,7 @@ export function sourceProjection(root,manifestFile){
    for(const entry of run('/usr/bin/git',['-C',root,'ls-tree','-rz',head]).split('\0').filter(Boolean)){const match=/^[0-9]+ blob ([a-f0-9]+)\t(.+)$/.exec(entry);if(match)headEntries.set(match[2],match[1]);}
   }catch{throw Error('No Git provenance. Supply --source-manifest /public-product-manifest.json: {format:1,files:{relativeProductPath:sha256}} generated from a reviewed public git ls-files list and exact archive bytes');}
  }
- for(const required of ['core/runtime.mjs','electron/main.cjs','ui/main.tsx','assets/icon.svg','package.json','package-lock.json','index.html','tsconfig.json','vite.config.ts','scripts/mac-icon.mjs','scripts/render-icon.swift','scripts/verify-icon.swift','scripts/publish-mac.swift'])if(!files.includes(required))throw Error('Product source list is incomplete: '+required+' (stage intended new product source, or supply a complete public manifest)');
+ for(const required of ['core/runtime.mjs','electron/main.cjs','ui/main.tsx','assets/icon.svg','package.json','package-lock.json','index.html','tsconfig.json','vite.config.ts','scripts/mac-icon.mjs','scripts/render-icon.swift','scripts/verify-icon.swift','scripts/publish-mac.swift','native/verify-copy.c','scripts/build-copy-verifier.mjs'])if(!files.includes(required))throw Error('Product source list is incomplete: '+required+' (stage intended new product source, or supply a complete public manifest)');
  const hashes={};let matchesHead=!!head;
  for(const file of files){const path=join(root,file);if(!lstatSync(path).isFile()||lstatSync(path).isSymbolicLink()||lstatSync(dirname(path)).isSymbolicLink())throw Error('Product source must be a regular file: '+file);const bytes=readFileSync(path);hashes[file]=hash(bytes);
   const blob=createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0')).update(bytes).digest('hex');if(headEntries.get(file)!==blob)matchesHead=false;
@@ -142,13 +150,19 @@ export async function packageMac(argv=process.argv.slice(2)){
   const plist=join(app,'Contents/Info.plist');
   for(const [key,value]of Object.entries({CFBundleName:'Iris',CFBundleDisplayName:'Iris',CFBundleIdentifier:'local.iris.compose',CFBundleIconFile:'Iris.icns',CFBundleVersion:build,CFBundleShortVersionString:'1.0.0',...JSON.parse(readFileSync(join(source,'electron/app-metadata.json'),'utf8'))}))run('/usr/bin/plutil',['-replace',key,'-string',value,plist]);
   for(const attr of ['com.apple.FinderInfo','com.apple.ResourceFork'])try{run('/usr/bin/xattr',['-dr',attr,app]);}catch{}
+  const verifier=join(app,'Contents/Helpers/iris-copy-check'),builtVerifier=join(staging,'reader/iris-copy-check');
+  buildCopyVerifier(join(source,'native/verify-copy.c'),builtVerifier);
+  mkdirSync(dirname(verifier),{recursive:true});
+  if(!lstatSync(dirname(verifier)).isDirectory())throw Error('Unexpected staged Helpers directory');
+  renameSync(builtVerifier,verifier);
   const files=tree(payload),licenseSha256=tree(licenses);
   run('/usr/bin/codesign',['--force','--deep','--sign','-',app]);const signed=signature(app);sameTree(payload,files);
-  result={format:1,sourceCommit:projection.sourceCommit,sourceHead:projection.sourceHead,projectionMatchesHead:projection.projectionMatchesHead,sourceManifestSha256:projection.sourceManifestSha256,sourceFiles,sourceTreeSha256:hash(JSON.stringify(sourceFiles)),build,version:metadata.version,arch:'arm64',entry:'electron/main.cjs',files,licenseSha256,icon:{svgSha256:icon.svgSha256,pngSha256:icon.pngSha256,icnsSha256:icon.icnsSha256,renderer:icon.renderer},runtime:{kind:admitted.kind,arch:admitted.arch,version:admitted.version,executable:admitted.executable,cdHash:admitted.cdHash,receiptSha256:admitted.receiptSha256},dependencies:Object.fromEntries(Object.entries(dependencies).map(([name,{path,...data}])=>[name,data])),codeDirectoryHash:signed.cdHash,adHocSignatureVerified:true,developerIdSigned:false,notarized:false,distributionReady:false};
+  result={format:1,copyVerifierSha256:shaFile(verifier),sourceCommit:projection.sourceCommit,sourceHead:projection.sourceHead,projectionMatchesHead:projection.projectionMatchesHead,sourceManifestSha256:projection.sourceManifestSha256,sourceFiles,sourceTreeSha256:hash(JSON.stringify(sourceFiles)),build,version:metadata.version,arch:'arm64',entry:'electron/main.cjs',files,licenseSha256,icon:{svgSha256:icon.svgSha256,pngSha256:icon.pngSha256,icnsSha256:icon.icnsSha256,renderer:icon.renderer},runtime:{kind:admitted.kind,arch:admitted.arch,version:admitted.version,executable:admitted.executable,cdHash:admitted.cdHash,receiptSha256:admitted.receiptSha256},dependencies:Object.fromEntries(Object.entries(dependencies).map(([name,{path,...data}])=>[name,data])),codeDirectoryHash:signed.cdHash,adHocSignatureVerified:true,developerIdSigned:false,notarized:false,distributionReady:false};
   // Build is complete before any visible output exists. A sibling directory permits atomic no-replace rename.
   const publication=mkdtempSync(join(dirname(output),'.iris-publish-'));
   try{
    run('/bin/cp',['-cR',app,join(publication,'Iris.app')]);signature(join(publication,'Iris.app'));sameTree(join(publication,'Iris.app/Contents/Resources/app'),files);
+   if(shaFile(join(publication,'Iris.app/Contents/Helpers/iris-copy-check'))!==result.copyVerifierSha256)throw Error('Published copy verifier differs');
    writeFileSync(join(publication,'receipt.json'),JSON.stringify(result,null,2)+'\n',{flag:'wx'});
    run('/usr/bin/swift',['-module-cache-path',join(staging,'publish-module-cache'),join(source,'scripts/publish-mac.swift'),publication,output]);
   }finally{if(existsSync(publication))rmSync(publication,{recursive:true,force:true});}

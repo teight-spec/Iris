@@ -37,7 +37,7 @@ test('only tracked product sources enter projection; local notes stay out and di
  const product=['core/runtime.mjs','electron/main.cjs','ui/main.tsx','assets/icon.svg',
    'package.json','package-lock.json','index.html','tsconfig.json','vite.config.ts',
    'scripts/package-mac.mjs','scripts/mac-icon.mjs','scripts/render-icon.swift',
-   'scripts/verify-icon.swift','scripts/publish-mac.swift'];
+   'scripts/verify-icon.swift','scripts/publish-mac.swift','native/verify-copy.c','scripts/build-copy-verifier.mjs'];
  const git=(...args)=>execFileSync('/usr/bin/git',['-C',copy,'-c','core.hooksPath=/dev/null',
    '-c','commit.gpgsign=false','-c','user.name=Iris Fixture','-c','user.email=fixture@invalid',...args],
    {encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
