@@ -11,7 +11,8 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "start": "electron electron/main.cjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "eval": "node evals/run.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

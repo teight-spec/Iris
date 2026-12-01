@@ -22,4 +22,7 @@ jobs:
       # The core suite runs on node:sqlite against synthetic providers; it never
       # launches Electron and never reaches the network.
       - run: npm test
+      # Task-level cases judge a whole turn, not a function. They are the only
+      # thing that tells a prompt change from a regression.
+      - run: npm run eval
       - run: npm run build
