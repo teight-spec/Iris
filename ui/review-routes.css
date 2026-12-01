@@ -1,0 +1,10 @@
+.top-actions .review-locator{min-height:30px;border:1px solid var(--rule);border-radius:15px;gap:5px;padding:3px 9px;background:var(--tint);color:var(--ink);white-space:nowrap;font-size:12px}
+.review-locator strong,.review-locations small{font-variant-numeric:tabular-nums}
+.review-locations{width:min(360px,calc(100vw - 24px))}
+.review-locations>button{display:flex;width:100%;text-align:start;padding:11px 9px;gap:8px;border:0;background:transparent}
+.review-locations>button:hover{background:var(--tint)}
+.review-locations>button>span{flex:1;overflow-wrap:anywhere}
+.located-review .approval{max-width:none;margin:10px 0}
+.located-review footer{display:flex;justify-content:flex-end}
+.located-review footer button{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:640px){.top-actions .review-locator{padding:4px 7px}.review-locator>svg{display:none}.topbar:has(.review-locator) .page-identity,.topbar:has(.review-locator) .page-identity h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.topbar:has(.review-locator) .page-identity>span:not(.avatar){display:none}}

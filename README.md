@@ -8,6 +8,8 @@ When a first request fails, Iris distinguishes a rejected key from a missing mod
 
 Use **我的对话 → 新建** to keep two projects apart. Each conversation has its own messages, text attachment, unfinished draft and files. Reopen a named conversation or find it with ⌘K. An explicitly selected document can enter an empty main-chat draft for review before sending. [Conversation boundaries and acceptance](docs/personal-topics.md)
 
+When another conversation needs a decision, **待核对** takes you to the original proposal and back to your draft. Visiting never approves it or contacts a model. [Review routing and checks](docs/review-locations.md).
+
 R8 keeps an unsent request and its selected text file together on this Mac. A draft can move between Iris and the price conversation when the destination is empty. Reopening returns to the last writing conversation. If an input exceeds the connection’s context or budget, the draft stays editable. Saving a connection returns to the draft for explicit sending.
 
 In the price conversation, record a purchase with one-time approval, then ask about a product or shop. Open the lookup reply’s evidence to see the prices supplied to that request. Earlier replies show subsequent corrections and hide withdrawn receipt details. [Price-recall design and acceptance criteria](docs/price-recall.md)
