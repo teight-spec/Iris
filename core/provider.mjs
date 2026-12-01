@@ -23,9 +23,9 @@ export function endpointInput(raw, {fixture=false, allowLoopback=false}={}) {
   if (!['http:','https:'].includes(url.protocol))
    fail('ENDPOINT_INVALID','本机模型服务需要使用 HTTP 或 HTTPS');
   if (url.hostname==='localhost') url.hostname='127.0.0.1';
- } else if (url.protocol!=='https:' || url.hostname.endsWith('.local') ||
-     url.hostname.endsWith('.localhost') || /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) ||
-     url.hostname.includes(':') || !url.hostname.includes('.')) {
+ } else if (url.protocol!=='https:' || url.hostname.endsWith('.') || url.hostname.endsWith('.local') ||
+     url.hostname.endsWith('.localhost') || url.hostname.endsWith('.internal') ||
+     /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) || url.hostname.includes(':') || !url.hostname.includes('.')) {
   fail('ENDPOINT_INVALID','请选择 HTTPS 域名，或明确允许访问本机回环地址');
  }
  return {url:url.href,local};
@@ -184,7 +184,7 @@ export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=fa
  const calls=new Map();
  let buffer='',frame=[],frameBytes=0,bytes=0;
  let finish=null,doneMarker=false,responseId=null,responseModel=null;
- let content='',contentSeen=false,reasoning='',reasoningSeen=false,lastUsage=null;
+ let content='',contentBytes=0,contentSeen=false,reasoning='',reasoningBytes=0,reasoningSeen=false,lastUsage=null;
  const checkAbort=()=>{if(signal?.aborted)protocolFail('REQUEST_CANCELLED','请求已取消，未执行工具');};
  function event(value) {
   checkAbort();
@@ -238,15 +238,17 @@ export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=fa
    }
    if(replayRequired&&typeof delta.reasoning_content==='string') {
     reasoningSeen=true;
+    reasoningBytes+=Buffer.byteLength(delta.reasoning_content);
+    if(reasoningBytes>FRAME_BYTES)protocolFail('STREAM_LIMIT','响应文本超过本轮字节上限');
     reasoning+=delta.reasoning_content;
    }
    if(typeof delta.content==='string') {
     contentSeen=true;
+    contentBytes+=Buffer.byteLength(delta.content);
+    if(contentBytes>FRAME_BYTES)protocolFail('STREAM_LIMIT','响应文本超过本轮字节上限');
     content+=delta.content;
     events.push({type:'text',text:delta.content});
    }
-   if(Buffer.byteLength(content)>FRAME_BYTES||Buffer.byteLength(reasoning)>FRAME_BYTES)
-    protocolFail('STREAM_LIMIT','响应文本超过本轮字节上限');
    if(delta.tool_calls!==undefined&&!Array.isArray(delta.tool_calls))
     protocolFail('TOOL_FORMAT','工具调用格式无效');
    for(const part of delta.tool_calls??[]) {
@@ -258,7 +260,7 @@ export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=fa
      if(deepseek&&(typeof part.id!=='string'||!part.id||part.type!=='function'||
         typeof part.function?.name!=='string'||!part.function.name))
       protocolFail('TOOL_FORMAT','工具首个分片缺少身份，未执行工具');
-     call={id:'',name:'',args:''};
+     call={id:'',name:'',args:'',argBytes:0};
      calls.set(part.index,call);
     }
     if(part.id!==undefined) {
@@ -277,9 +279,11 @@ export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=fa
     }
     if(part.function?.arguments!==undefined) {
      if(typeof part.function.arguments!=='string')protocolFail('TOOL_FORMAT','工具参数格式无效');
+     call.argBytes+=Buffer.byteLength(part.function.arguments);
+     if(call.argBytes>50000)protocolFail('TOOL_LIMIT','工具参数超过限制');
      call.args+=part.function.arguments;
     }
-    if(Buffer.byteLength(call.args)>50000||call.name.length>100||call.id.length>200)
+    if(call.name.length>100||call.id.length>200)
      protocolFail('TOOL_LIMIT','工具参数超过限制');
    }
    if(choice.finish_reason!==undefined&&choice.finish_reason!==null) {

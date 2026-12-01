@@ -159,13 +159,19 @@ function computeUsage(store,{rootIds=null,period=new Date().toISOString().slice(
   result.dictationInvalid=voiceInvalid;
   const saved=store.get("SELECT value FROM meta WHERE key='recovery_charge_hold'");
   const hold=saved?decode(saved.value):null;
-  const holdInvalid=!!saved&&(!hold||typeof hold.period!=='string'||!/^\d{4}-\d{2}$/.test(hold.period)||!validCount(hold.amount));
+  const holdInvalid=!!saved&&(!hold||typeof hold.period!=='string'||!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(hold.period)||!validCount(hold.amount));
   result.recoveryHold=holdInvalid?null:hold?.period===period&&validCount(hold.amount)?hold.amount:0;
   result.recoveryHoldInvalid=holdInvalid;
   result.budgetBlocked ||= voiceBlocked||holdInvalid;
   result.invalidCount+=voiceInvalid+(holdInvalid?1:0);
-  result.knownCommitted=safeAdd(safeAdd(result.knownCommitted,voice),result.recoveryHold);
-  result.knownHeld=safeAdd(safeAdd(result.knownHeld,voice),result.recoveryHold);
+  if(voice!==null){
+   result.knownCommitted=safeAdd(result.knownCommitted,voice);
+   result.knownHeld=safeAdd(result.knownHeld,voice);
+  }
+  if(result.recoveryHold!==null){
+   result.knownCommitted=safeAdd(result.knownCommitted,result.recoveryHold);
+   result.knownHeld=safeAdd(result.knownHeld,result.recoveryHold);
+  }
   result.committed=result.budgetBlocked?null:safeAdd(safeAdd(result.committed,voice),result.recoveryHold);
   result.held=result.budgetBlocked?null:safeAdd(safeAdd(result.held,voice),result.recoveryHold);
   result.unknown+=result.dictationUnknown+(result.recoveryHold>0?1:0)+(holdInvalid?1:0);
@@ -182,12 +188,13 @@ function stamp(store){return JSON.stringify([store.get('SELECT total_changes() A
  * catches other SQLite connections. Never cache a projection observed inside a transaction.
  */
 export function meterUsage(store,options={}) {
+ const period=options.period??new Date().toISOString().slice(0,7);
  const cacheable=store.db.isTransaction===false;
- if(!cacheable)return computeUsage(store,options);
- const before=stamp(store),key=JSON.stringify([options.rootIds??null,options.period??new Date().toISOString().slice(0,7)]);
+ if(!cacheable)return computeUsage(store,{...options,period});
+ const before=stamp(store),key=JSON.stringify([options.rootIds??null,period]);
  let cache=projections.get(store);
  if(cache?.stamp===before&&cache.values.has(key))return structuredClone(cache.values.get(key));
- const result=computeUsage(store,options),after=stamp(store);
+ const result=computeUsage(store,{...options,period}),after=stamp(store);
  if(before!==after){result.budgetBlocked=true;result.committed=null;result.held=null;return result;}
  if(!cache||cache.stamp!==before){cache={stamp:before,values:new Map()};projections.set(store,cache);}
  if(cache.values.size>=32)cache.values.delete(cache.values.keys().next().value);

@@ -158,7 +158,7 @@ export class Rooms {
    while(room.cursor<room.participants.length*room.rounds){
     if(room.state!=='running')return;
     this.runtime.guard(runId);
-    if(this.runtime.controllers.size>=3)fail('ROOM_CAPACITY','其他工作正在占用执行位置，请稍后显式继续');
+    if(!this.runtime.hasExecutionSlot())fail('ROOM_CAPACITY','其他工作正在占用执行位置，请稍后显式继续');
     const participant=room.participants[room.cursor%room.participants.length];
     const route=this.route(room,participant),profile=route.profile;
     const messages=[{role:'system',content:`你是${participant.name}，正在参加用户明确授权的讨论。${participant.purpose}。只回应房间主题和共享文本，不声称有其他工具、私有记忆或独立运行环境。用简洁中文讨论，不调用任何工具。`},
@@ -184,7 +184,7 @@ export class Rooms {
       model:profile.model,...(route.binding?{bindingFingerprint:route.binding.fingerprint}:{})});
      this.save();
     });
-    let usage=null,done=false,lastEmit=0;
+    let usage=null,done=false,lastEmit=0,entryBytes=0;
     try{
      const options={signal:controller.signal,fixture:this.runtime.fixture,
       ...(route.binding?{requiredModel:route.binding.model}:{key:this.runtime.getKey()})};
@@ -194,13 +194,14 @@ export class Rooms {
       this.checkRoute(room,participant,route);
       if(event.type==='tool')fail('ROOM_TOOL_DENIED','房间发言没有工具权限');
       if(event.type==='text'){
+       entryBytes+=Buffer.byteLength(event.text);
+       if(entryBytes>8000)fail('ROOM_OUTPUT_LIMIT','单次发言超过8KB');
        entry.body+=event.text;
-       if(Buffer.byteLength(entry.body)>8000)fail('ROOM_OUTPUT_LIMIT','单次发言超过8KB');
        if(Date.now()-lastEmit>45){this.save();lastEmit=Date.now();}
       }else if(event.type==='usage')usage=event;
       else if(event.type==='done')done=true;
      }
-    }finally{clearTimeout(timer);this.runtime.controllers.delete(runId);}
+    }finally{clearTimeout(timer);this.runtime.controllers.delete(runId);this.runtime.dispatchQueued?.();}
     if(room.state!=='running')fail('ROOM_PAUSED','讨论已暂停');
     this.checkRoute(room,participant,route);
     if(!done)fail('PROVIDER_INTERRUPTED','房间响应未完整结束');
@@ -223,14 +224,16 @@ export class Rooms {
    this.store.run("UPDATE runs SET state='completed',reason=? WHERE id=?",room.reason,runId);
    this.save();
   }catch(error){
-   if(requestId)this.store.run("UPDATE requests SET state=CASE WHEN state='reserved' THEN 'not_sent' ELSE 'unknown' END WHERE id=? AND state IN('reserved','claimed')",requestId);
-   if(entry)entry.status='partial';
-   if(room.state==='running'){
-    room.state=this.runtime.closed?'interrupted':'failed';
-    room.reason=this.runtime.safeError(error);
-    this.store.run("UPDATE runs SET state='interrupted',reason=? WHERE id=?",room.reason,runId);
+   if(!this.store.closed){
+    if(requestId)this.store.run("UPDATE requests SET state=CASE WHEN state='reserved' THEN 'not_sent' ELSE 'unknown' END WHERE id=? AND state IN('reserved','claimed')",requestId);
+    if(entry)entry.status='partial';
+    if(room.state==='running'){
+     room.state=this.runtime.closed?'interrupted':'failed';
+     room.reason=this.runtime.safeError(error);
+     this.store.run('UPDATE runs SET state=?,reason=? WHERE id=?',room.state,room.reason,runId);
+    }
+    this.save();
    }
-   this.save();
   }
  }
  publish(roomId) {
