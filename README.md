@@ -10,6 +10,8 @@ While reading earlier messages, you can review current approvals without losing 
 
 R7 introduced corrections at the original memory receipt. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
 
+When an older constraint has fallen outside the input window, choose the original user message for a fresh context. Preparing the handoff keeps the draft local. The next manual send rechecks the recipient and source. [Context handoff and release checks](docs/context-handoff.md)
+
 ## Run locally
 
 With the dependencies declared in `package.json` available, run `npm run build` and then `npm start`. Connect a supported provider in Settings to use model-backed chat. Iris opens without a configured provider.

@@ -59,6 +59,11 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
       <div className="record-dateline"><span>{record.actor||'本机记录'}</span><time>{when(record.at)}</time></div>
       {record.kind==='reply'&&<>
         {priceContext&&<PriceLookupEvidence lookups={record.priceLookups}/>}
+        {(record.handoffCount||record.historyLimited)&&<section aria-label="本次会话上下文">
+          <h3>本次会话上下文</h3>
+          {record.handoffCount>0&&<p>组装请求时带入了你选的 {record.handoffCount} 条原话。</p>}
+          {record.historyLimited&&<p>输入预算有限，较早的部分对话已省略。</p>}
+        </section>}
         <section>{priceContext?<details><summary>模型与用量</summary><ReplyModelDetails record={record}/></details>:<ReplyModelDetails record={record}/>}</section>
         {record.input&&<section><details><summary>本次任务原话</summary><blockquote>{record.input}{record.inputTruncated?'…':''}</blockquote></details></section>}
         {!priceContext&&<>

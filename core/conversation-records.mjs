@@ -102,6 +102,14 @@ export function messageRecord(store, {conversationId,messageId}) {
   if (record.priceContext && record.model && detail?.profileFingerprint === request.profile_hash) {
     record.priceLookups=resolvePriceEvidence(store,detail.priceLookupEvidence,row);
   }
+  if (record.model && detail?.profileFingerprint === request.profile_hash) {
+    if (detail.historyLimited===true) record.historyLimited=true;
+    if (Array.isArray(detail.handoffSources) && detail.handoffSources.length>0 && detail.handoffSources.length<=3) {
+      const selection=unpack(store.get('SELECT value FROM meta WHERE key=?','context_handoff_run:'+row.run_id)?.value);
+      if (selection?.runId===row.run_id && selection.owner===owner && selection.receiver?.fingerprint===request.profile_hash &&
+          JSON.stringify(selection.refs)===JSON.stringify(detail.handoffSources)) record.handoffCount=selection.refs.length;
+    }
+  }
   const refs = detail?.memoryRefs;
   if (!Array.isArray(refs)) return record;
   record.contextRecorded=true;

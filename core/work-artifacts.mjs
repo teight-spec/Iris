@@ -104,6 +104,7 @@ export function artifactStatus(store, artifactRow) {
   if (!dependencies.sourceRefs.length || dependencies.sourceRefs[0]?.id !== record.sourceId || dependencies.sourceRefs[0]?.hash !== record.sourceHash) return status(false, '任务来源版本未记录', dependencies);
   const validSource = ref => {
     if (!ref || typeof ref.id !== 'string' || typeof ref.hash !== 'string') return false;
+    if (ref.kind==='context_quote' && store.get('SELECT 1 FROM suppressed WHERE source_id=?',ref.id)) return false;
     const row = store.get('SELECT body,attachment FROM messages WHERE id=?', ref.id);
     try { return !!row && sourceHash(row) === ref.hash; } catch { return false; }
   };

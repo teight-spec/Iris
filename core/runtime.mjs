@@ -1,3 +1,5 @@
+import {handoffPreview,stageHandoff,handoffPending,claimHandoff,clearPendingHandoff,
+  refreshPendingReceiverEpoch,handoffMaterial} from './context-handoff.mjs';
 import {blockedMcpRepeat,selectedReceiptMaterial} from './work-effects.mjs';
 import {revisionBudgetUsage,revisionMcpAttempts} from './revision-budget.mjs';
 import {isDeepSeekFlash} from './deepseek-protocol.mjs';
@@ -17,17 +19,58 @@ import {Store} from './store.mjs';import {profileInput,chatStream} from './provi
 const terminal=new Set(['completed','cancelled','failed','interrupted']);const aliases={create_role:'创建角色',delegate:'交给角色',create_artifact:'保存附件',remember:'保存记忆',correct_memory:'更正记忆',forget:'忘记记忆',record_price:'记录价格',correct_price:'更正价格',delete_price:'删除价格'};
 export class Runtime{
  constructor(directory,{transport=chatStream,fixture=false,onChange=()=>{},key=()=>undefined,mcpClient=null}={}){this.store=new Store(directory);this.transport=transport;this.fixture=fixture;this.onChange=onChange;this.getKey=key;this.flashTurns=new FlashTurns();this.controllers=new Map();this.continuations=new Map();this.driving=new Set();this.tasks=new Map();this.mcpClient=mcpClient??new RemoteMCP({fixture});this.mcp=null;const savedMcp=this.store.get("SELECT value FROM meta WHERE key='mcp_config'");if(savedMcp){try{const saved=parse(savedMcp.value);if(saved)this.mcp=mcpConfig({endpoint:saved.endpoint,tool:saved.tool},{fixture});}catch{this.mcp=null;}}this.profile=null;const p=this.store.get("SELECT value FROM meta WHERE key='profile'");if(p)this.profile=parse(p.value);}
- changed(){this.onChange();}profileSet(p,{continueContextFor=null}={}){if(continueContextFor!==null)this.store.conversation(continueContextFor);const profile=profileInput(p,{fixture:this.fixture});for(const r of this.store.all("SELECT * FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted')"))this.stop(r.id,'连接已改变，旧请求不继续');this.store.tx(()=>{this.store.run("INSERT INTO meta VALUES('profile',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",json(profile));this.store.run('UPDATE conversations SET epoch=epoch+1,segment=segment+CASE WHEN id=? THEN 0 ELSE 1 END',continueContextFor??'');startConnectionSegments(this.store,continueContextFor);if(this.profile)for(const c of this.store.all("SELECT id FROM conversations WHERE kind IN('main','price')"))this.store.message(c.id,'system',c.id===continueContextFor?'已按你的确认继续此会话的上下文。':'连接已更换，开始新上下文；旧聊天未自动发送。');this.store.bump();});this.flashTurns.clear();this.profile=profile;this.connected=true;this.changed();return {profile,keyPersisted:false};}
+ changed(){this.onChange();}
+ profileSet(p,{continueContextFor=null}={}){
+   const continued=continueContextFor!==null?this.store.conversation(continueContextFor):null;
+   const profile=profileInput(p,{fixture:this.fixture});
+   for(const run of this.store.all("SELECT id FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted')"))
+     this.stop(run.id,'连接已改变，旧请求不继续');
+   this.store.tx(()=>{
+     if(continued && ['main','price'].includes(continued.kind) && this.profile?.fingerprint===profile.fingerprint)
+       refreshPendingReceiverEpoch(this.store,continued.id,profile,{fixture:this.fixture});
+     this.store.run("INSERT INTO meta VALUES('profile',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",json(profile));
+     this.store.run('UPDATE conversations SET epoch=epoch+1,segment=segment+CASE WHEN id=? THEN 0 ELSE 1 END',continueContextFor??'');
+     startConnectionSegments(this.store,continueContextFor);
+     if(this.profile)for(const c of this.store.all("SELECT id FROM conversations WHERE kind IN('main','price')"))
+       this.store.message(c.id,'system',c.id===continueContextFor?'已按你的确认继续此会话的上下文。':'连接已更换，开始新上下文；旧聊天未自动发送。');
+     this.store.bump();
+   });
+   this.flashTurns.clear();
+   this.profile=profile;
+   this.connected=true;
+   this.changed();
+   return {profile,keyPersisted:false};
+ }
  buildContext(run,profile,options={}){
-   const reviewedMaterial=options.scopeRunOnly?selectedReceiptMaterial(this.store,run,profile,{fixture:this.fixture}):'';
-   return context(this.store,run,profile,{...options,mcp:this.mcp,reviewedMaterial,
+   const fixture={fixture:this.fixture};
+   const quotes=handoffMaterial(this.store,run,profile,fixture);
+   // All later answers in this segment may depend on its original handoff.
+   // If a cited source was withdrawn, preserve the transcript and require a clean segment.
+   if(!quotes.material && !options.scopeRunOnly && !run.parent_run){
+     const owner=this.store.conversation(run.conversation_id);
+     const seed=this.store.get(`SELECT r.* FROM runs r JOIN meta m ON m.key='context_handoff_run:'||r.id
+       WHERE r.conversation_id=? AND r.segment=? AND r.parent_run IS NULL ORDER BY r.rowid LIMIT 1`,owner.id,owner.segment);
+     if(seed)handoffMaterial(this.store,seed,profile,fixture);
+   }
+   const receipts=options.scopeRunOnly?selectedReceiptMaterial(this.store,run,profile,fixture):'';
+   const built=context(this.store,run,profile,{...options,scopeRunOnly:!!quotes.material || options.scopeRunOnly,
+     mcp:this.mcp,reviewedMaterial:quotes.material?'\n\n'+quotes.material:receipts,
      flashTurns:isDeepSeekFlash(profile,{fixture:this.fixture})?this.flashTurns:null});
+   return {...built,handoffRefs:quotes.refs};
+ }
+ previewHandoff({conversationId,query=''}){
+   if(!this.connected)fail('CONNECTION_REQUIRED','先连接接收模型，再核对要带入的原话');
+   return handoffPreview(this.store,conversationId,this.profile,{query,fixture:this.fixture});
  }
  guard(runId){const r=this.store.get('SELECT * FROM runs WHERE id=?',runId);if(!r||terminal.has(r.state)||this.store.conversation(r.conversation_id).epoch!==r.epoch)fail('RUN_STOPPED','本次工作已停止或上下文已改变');return r;}
- command(e){object(e,['id','kind','payload']);const cid=text(e.id,100),p=e.payload,prior=this.store.get('SELECT id FROM commands WHERE id=?',cid);let next=null;const result=this.store.command(cid,{kind:e.kind,payload:p},()=>{switch(e.kind){case 'draft.move':return moveDraft(this.store,p);
+ command(e){object(e,['id','kind','payload']);const cid=text(e.id,100),p=e.payload,prior=this.store.get('SELECT id FROM commands WHERE id=?',cid);let next=null;const result=this.store.command(cid,{kind:e.kind,payload:p},()=>{switch(e.kind){case 'draft.move':{
+   if(this.store.get('SELECT 1 FROM meta WHERE key IN(?,?)','context_handoff_pending:'+p.from,'context_handoff_pending:'+p.to))
+     fail('HANDOFF_DRAFT_SCOPE','所选原话属于原会话。请先移除引用，再移动草稿。');
+   return moveDraft(this.store,p);
+ }
  case 'draft.send':case 'send':{
  const staged=e.kind==='draft.send';
- object(p,staged?['conversationId','expectedRevision','expectedEpoch']:['conversationId','text','attachment']);
+ object(p,staged?['conversationId','expectedRevision','expectedEpoch','expectedSelection']:['conversationId','text','attachment']);
  const c=this.store.conversation(text(p.conversationId,100));if(c.kind==='role')fail('OBSERVE_ONLY','请从 Iris 主会话交办给角色');const original=readDraft(this.store,c.id);
  if(staged){
    if(!this.connected||!this.profile)fail('CONNECTION_REQUIRED','请先连接模型，草稿仍在本机');
@@ -36,11 +79,17 @@ export class Runtime{
  if(this.store.get("SELECT id FROM runs WHERE conversation_id=? AND state IN('queued','running','waiting_approval')",c.id))fail('CONVERSATION_BUSY','请先停止或完成当前工作');
  const source=staged?original.body:p.text,checked=text(source),body=staged?source:checked,attachment=checkedAttachment(staged?original.attachment:p.attachment);
  const mid=this.store.message(c.id,'user',body,{attachment}),rid=this.newRun(c.id,mid);
+ const proposed=this.store.get('SELECT * FROM runs WHERE id=?',rid);
+ // Claim and preflight are in the same command transaction as consuming the draft.
+ // A delayed send from a stale window must never pick up a newly selected quote.
+ claimHandoff(this.store,proposed,this.connected?this.profile:null,{expectedSelection:staged?p.expectedSelection:undefined,fixture:this.fixture});
  if(staged || this.connected && isDeepSeekFlash(this.profile,{fixture:this.fixture})){
    // Admission is part of claiming the draft. The execution path rechecks and reserves just before transport.
-   const proposed=this.store.get('SELECT * FROM runs WHERE id=?',rid);
    const preview=this.buildContext(proposed,this.profile);
    this.checkRequestBudget(proposed,this.profile,preview.inputBound);
+   if(preview.handoffRefs.length)inheritRunDependencies(this.store,rid,{
+     sourceRefs:preview.handoffRefs.map(ref=>({...ref,kind:'context_quote'}))
+   });
  }
  consumeDraft(this.store,c.id,original,source,attachment);
  next={drive:rid};return {runId:rid,messageId:mid,...(staged?{draftRevision:original.revision+1}:{})};}
@@ -84,19 +133,32 @@ export class Runtime{
    next={drive:rid,abort:stopped};return {runId:rid,revision:preview.revision};
  }
  case 'draft':{object(p,['conversationId','body']);const c=this.store.conversation(p.conversationId);if(c.kind==='role')fail('OBSERVE_ONLY','角色会话为旁观视图');const d=readDraft(this.store,c.id);if(!d)fail('DRAFT_SCOPE','该会话无法保存输入');saveDraft(this.store,{conversationId:c.id,expectedRevision:d.revision,body:p.body,attachment:d.attachment});return {saved:true};}
- case 'new_context':{
-   object(p,['conversationId','expectedEpoch']);
+ case 'context.handoff.clear':{
+   object(p,['conversationId','expectedSelection']);
+   const expectedSelection=text(p.expectedSelection,64);
+   return clearPendingHandoff(this.store,p.conversationId,{expectedSelection});
+ }
+ case 'context.handoff.stage':case 'new_context':{
+   const carrying=e.kind==='context.handoff.stage';
+   object(p,carrying?['conversationId','expectedEpoch','receiver','items']:['conversationId','expectedEpoch']);
+   if(carrying && (!this.connected||!this.profile))fail('CONNECTION_REQUIRED','请先连接本次接收模型');
+   if(carrying && !Number.isSafeInteger(p.expectedEpoch))fail('HANDOFF_STALE','会话已经改变，请重新核对原话');
    const c=this.store.conversation(p.conversationId);
    const active=this.store.all("SELECT id FROM runs WHERE conversation_id=? AND (state NOT IN('completed','failed','cancelled','interrupted') OR id IN(SELECT parent_run FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted')))",c.id);
    if(p.expectedEpoch!==undefined){
      if(c.epoch!==p.expectedEpoch)fail('DRAFT_CHANGED','上下文已改变，请核对草稿');
      if(active.length)fail('CONVERSATION_BUSY','本会话已有工作，请先核对进度');
    }
+   const selection=carrying?stageHandoff(this.store,c.id,this.profile,{
+     expectedEpoch:p.expectedEpoch,receiver:p.receiver,items:p.items
+   },{fixture:this.fixture}):null;
+   if(!carrying && ['main','price'].includes(c.kind))clearPendingHandoff(this.store,c.id);
    const ids=active.flatMap(r=>this.stopRows(r.id,'用户开始新上下文，旧工作停止'));
    this.store.run('UPDATE conversations SET segment=segment+1,epoch=epoch+1 WHERE id=?',c.id);
-   this.store.message(c.id,'system','已开始新上下文。旧记录保留，未自动摘要或重新发送。');
+   this.store.message(c.id,'system',selection?'已开始新上下文。所选 '+selection.count+' 条原话待你发送。':
+     '已开始新上下文。旧记录保留，未自动摘要或重新发送。');
    next={abort:ids,clearFlash:c.id,skipDispatch:true};
-   return {newContext:true};
+   return {newContext:true,...(selection?{selectionId:selection.selectionId,count:selection.count}:{})};
  }
  case 'role.edit':{object(p,['conversationId','name','purpose','avatar','expectedRevision']);const c=this.store.conversation(p.conversationId);if(c.kind!=='role'||c.revision!==p.expectedRevision)fail('ROLE_STALE','角色已改变，请重新核对');const name=text(p.name,40);this.validateRoleName(name,c.id);const purpose=text(p.purpose,4000),avatar=integer(p.avatar,1,6),ids=[];if(Buffer.byteLength(purpose)>4000)fail('ROLE_CONTEXT_LIMIT','角色设定超过本连接的上下文预算，请缩短');for(const r of this.store.all("SELECT id FROM runs WHERE conversation_id=? AND state NOT IN('completed','failed','cancelled','interrupted')",c.id))ids.push(...this.stopRows(r.id,'角色设定改变，旧工作停止'));this.store.run('UPDATE conversations SET name=?,purpose=?,avatar=?,revision=revision+1,epoch=epoch+1 WHERE id=?',name,purpose,avatar,c.id);next={abort:ids,clearFlash:c.id};return {updated:true};}
  default:fail('COMMAND_UNSUPPORTED','此操作没有开放');}});if(!prior&&next){if(next.clearFlash)this.flashTurns.clear(next.clearFlash);for(const rid of next.abort??[]){this.continuations.delete(rid);this.controllers.get(rid)?.abort();this.notifyParent(rid,false);}if(next.drive)queueMicrotask(()=>void this.launch(next.drive));if(!next.skipDispatch)for(const q of this.store.all("SELECT id FROM runs WHERE state='queued' LIMIT 3"))queueMicrotask(()=>void this.launch(q.id));}this.changed();return result;}
@@ -147,6 +209,8 @@ export class Runtime{
    this.store.audit(runId,'ContextAssembled',{requestId:currentRequest,systemHash:hash(ctx.messages[0]),
      toolsHash:hash(ctx.tools),messageRoles:ctx.messages.map(m=>m.role),inputUpperBound:ctx.inputBound,
      memoryRefs:state.memoryRefs,priceRefs:state.priceRefs,profileFingerprint:profile.fingerprint,
+     ...(ctx.historyLimited?{historyLimited:true}:{}),
+     ...(ctx.handoffRefs.length?{handoffSources:ctx.handoffRefs}:{}),
      ...(flash?{protocol:'deepseek-flash'}:{}),
      ...(r.conversation_id==='prices'?{priceLookupEvidence:priceRequestEvidence(ctx.messages,state)}:{})});
    this.store.audit(runId,'RequestClaimed',{requestId:currentRequest});
@@ -248,6 +312,9 @@ export class Runtime{
    const call=live?.calls[live.index];
    if (!call || call.name!==action.type || call.id!==action.tool_call_id || live.review?.id!==action.id) return false;
    try {
+     const run=this.store.get('SELECT * FROM runs WHERE id=?',action.run_id);
+     if(!run)return false;
+     handoffMaterial(this.store,run,this.profile,{fixture:this.fixture});
      const args=typeof action.args==='string' ? parse(action.args) : action.args;
      return live.review.signature===action.signature && hash({type:action.type,args})===action.signature;
    } catch { return false; }
@@ -288,6 +355,7 @@ export class Runtime{
      tool:config.tool.name,maxPosts:4,phase:phased?'preparing':'legacy_claimed'});
    });
    const beforeDispatch=()=>{
+    handoffMaterial(this.store,r,this.profile,{fixture:this.fixture});
     if(controller.signal.aborted)fail('MCP_CANCELLED','本机已停止，未派发工具');
     this.store.tx(()=>{
      this.guard(r.id);
@@ -339,11 +407,13 @@ export class Runtime{
          ...(built.historyLimited?{historyLimited:true}:{})};
      }catch(e){
        preview={available:false,reason:this.safeError(e),contextLimit:this.profile.contextTokens,
-         ...(e.code==='FLASH_CONTEXT_MISSING'?{needsNewContext:true}:{})};
+         ...(['FLASH_CONTEXT_MISSING','HANDOFF_STALE','HANDOFF_RECEIVER','HANDOFF_METADATA'].includes(e.code)?{needsNewContext:true}:{})};
      }
    }
    const cache=reportedCache(this.store,last);
-   return {conversationId:cid,conversationName:conversation.name,preview,
+   const handoff=['main','price'].includes(conversation.kind)?
+     handoffPending(this.store,cid,this.connected?this.profile:null,{fixture:this.fixture}):null;
+   return {conversationId:cid,conversationName:conversation.name,preview,handoff,
      ...(isDeepSeekFlash(this.profile,{fixture:this.fixture})?{protocol:'deepseek-flash'}:{}),
      lastReported:last?.state==='settled'?{inputTokens:last.input_tokens,outputTokens:last.output_tokens,at:last.created_at,...(cache?{cache}:{})}:null,
      lastRequestState:last?.state??null};

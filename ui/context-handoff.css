@@ -1,0 +1,106 @@
+.context-handoff-dialog{
+  width:min(620px,calc(100vw - 30px));
+  max-height:calc(100dvh - 30px);
+  overflow:auto
+}
+.handoff-receiver{
+  font-size:13px;
+  line-height:1.8;
+  overflow-wrap:anywhere
+}
+.handoff-receiver small{
+  display:block;
+  color:#60738b
+}
+.handoff-boundary,.handoff-count{
+  font-size:12px;
+  line-height:1.8;
+  color:#526985
+}
+.handoff-candidates{
+  max-height:38dvh;
+  overflow:auto;
+  overscroll-behavior:contain;
+  margin:10px 0
+}
+.context-handoff-dialog label.handoff-candidate{
+  display:flex;
+  gap:10px;
+  align-items:flex-start;
+  padding:13px 2px;
+  margin:0;
+  border-bottom:1px solid #e2e7ef;
+  line-height:1.8
+}
+.handoff-candidate input{
+  flex-shrink:0;
+  margin-top:5px
+}
+.handoff-candidate>span{
+  min-width:0;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere
+}
+.handoff-candidate time{
+  display:block;
+  font-size:11px;
+  color:#60738b
+}
+.context-handoff-dialog footer{
+  display:flex;
+  justify-content:flex-end;
+  gap:9px;
+  flex-wrap:wrap;
+  margin-top:18px
+}
+.handoff-selected{
+  font-size:12px;
+  margin:8px 0
+}
+.handoff-selected p,.handoff-composer p{
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  font-size:12px;
+  line-height:1.8
+}
+.handoff-selected button{
+  font-size:11px;
+  min-height:30px
+}
+.handoff-composer{
+  border-bottom:1px solid #e2e7ef;
+  margin:0 0 10px;
+  padding:0 0 9px;
+  display:flex;
+  gap:10px;
+  align-items:flex-start
+}
+.handoff-composer details{
+  min-width:0;
+  flex:1;
+  font-size:12px
+}
+.handoff-composer summary{
+  min-height:30px;
+  cursor:pointer
+}
+.handoff-composer small{
+  font-size:11px;
+  color:#60738b
+}
+.handoff-composer>button{
+  font-size:11px;
+  min-height:30px;
+  flex-shrink:0
+}
+@media(max-width:520px){
+  .context-handoff-dialog{
+    padding:18px
+  }
+  .handoff-composer{
+    flex-wrap:wrap
+  }
+  .handoff-composer details{
+    flex-basis:100%
+  }
+}

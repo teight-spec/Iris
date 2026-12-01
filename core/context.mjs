@@ -66,7 +66,9 @@ ${remote}`;
  for(const ref of priceRefs)if(!validPrice(ref))fail('CONTEXT_REVOKED','价格来源已失效');
  if(flashTurns)return flashTurns.context({store,run,owner:c,profile,system:frozenSystem??system,
    tools:allowedTools(c.kind,!!mcp),append,scopeRunOnly,validMemory,validPrice,reviewedMaterial});
- const rows=(scopeRunOnly?store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' AND (id=? OR run_id=?) ORDER BY rowid DESC LIMIT 60",c.id,c.segment,run.source_message??'',run.id):store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' ORDER BY rowid DESC LIMIT 60",c.id,c.segment)).reverse();
+ const rows=(scopeRunOnly?store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' AND (id=? OR run_id=?) ORDER BY rowid DESC LIMIT 61",c.id,c.segment,run.source_message??'',run.id):store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' ORDER BY rowid DESC LIMIT 61",c.id,c.segment)).reverse();
+ let historyLimited=rows.length>60;
+ if(historyLimited)rows.shift();
  const suppressed=new Set(store.all('SELECT source_id FROM suppressed').map(r=>r.source_id));
  const base=[];
  for(const m of rows){
@@ -79,8 +81,8 @@ ${remote}`;
  const schemas=allowedTools(c.kind,!!mcp),ceiling=profile.contextTokens-profile.outputTokens-256;
  let messages=[{role:'system',content:system},...base.map(x=>x.message),...append];
  const bound=()=>Buffer.byteLength(json({messages,tools:schemas}))+messages.length*32+128;
- while(bound()>ceiling&&base.length>1){base.shift();if(base[0]?.message.role==='assistant')base.shift();messages=[{role:'system',content:system},...base.map(x=>x.message),...append];}
+ while(bound()>ceiling&&base.length>1){historyLimited=true;base.shift();if(base[0]?.message.role==='assistant')base.shift();messages=[{role:'system',content:system},...base.map(x=>x.message),...append];}
  if(bound()>ceiling)fail('CONTEXT_TOO_LARGE','本次输入或工具结果超过上下文预算；请缩短或开始新上下文');
  const unique=refs=>[...new Map(refs.map(x=>[json(x),x])).values()];
- return {messages,tools:schemas,inputBound:bound(),historyCount:base.length,memoryRefs:unique(base.flatMap(x=>x.memoryRefs)),priceRefs:unique(base.flatMap(x=>x.priceRefs))};
+ return {messages,tools:schemas,inputBound:bound(),historyCount:base.length,historyLimited,memoryRefs:unique(base.flatMap(x=>x.memoryRefs)),priceRefs:unique(base.flatMap(x=>x.priceRefs))};
 }
