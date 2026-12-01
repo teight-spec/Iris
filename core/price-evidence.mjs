@@ -1,3 +1,4 @@
+import {comparableUnitPrices} from './price-radar.mjs';
 import {hash, json} from './util.mjs';
 import {priceObservation} from './price-query.mjs';
 
@@ -150,5 +151,9 @@ export function resolvePriceEvidence(store, evidence, message) {
     return row.revision === ref.revision ? {state:'current',revision:ref.revision,recorded} :
       {state:'updated',revision:ref.revision,recorded,current:latest};
   };
-  return evidence.lookups.map(group => ({hasMore:group.hasMore,omittedAtLeast:group.omittedAtLeast,items:group.items.map(resolve)}));
+  return evidence.lookups.map(group => {
+    const items=group.items.map(resolve);
+    const comparisons=comparableUnitPrices(items);
+    return {hasMore:group.hasMore,omittedAtLeast:group.omittedAtLeast,items,...(comparisons.length?{comparisons}:{})};
+  });
 }

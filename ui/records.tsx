@@ -203,7 +203,8 @@ type PriceEvidenceItem = {
   state:'current'|'updated'|'withdrawn'|'unknown'; revision:number;
   recorded?:PriceEvidenceValue; current?:PriceEvidenceValue;
 };
-type PriceLookupObservation = {items:PriceEvidenceItem[];hasMore:boolean;omittedAtLeast:number};
+type UnitComparison = {item:string;brand:string;spec:string;currency:string;unit:string;count:number;low:number;high:number};
+type PriceLookupObservation = {items:PriceEvidenceItem[];hasMore:boolean;omittedAtLeast:number;comparisons?:UnitComparison[]};
 
 function PriceLookupEvidence({lookups}:{lookups?:PriceLookupObservation[]|null}) {
   return <section className="price-lookup-evidence" aria-label="本次查价"><h3>本次查价</h3>
@@ -223,6 +224,12 @@ function PriceLookupEvidence({lookups}:{lookups?:PriceLookupObservation[]|null})
                 </div>
               </>:<><p className="price-evidence-status">当时第 {item.revision} 版 · 当前记录</p><PriceEvidenceDetails value={item.recorded??item.current}/></>}
           </li>)}</ul>}
+        {lookup.comparisons?.map(group=><div className="price-unit-comparison" key={JSON.stringify([group.item,group.brand,group.spec,group.currency,group.unit])}>
+          <h5>同款成交单位价 · {group.count} 笔</h5>
+          <p>{group.brand} · {group.item} · {group.spec}</p>
+          <strong>{group.currency} {group.low.toLocaleString('zh-CN',{maximumSignificantDigits:6})}
+            {group.high!==group.low?' – '+group.high.toLocaleString('zh-CN',{maximumSignificantDigits:6}):''} / {group.unit}</strong>
+        </div>)}
         {(lookup.hasMore||lookup.omittedAtLeast>0)&&<p className="price-evidence-coverage">本次只返回了部分匹配记录。{lookup.omittedAtLeast>0?'另有至少 '+lookup.omittedAtLeast+' 条未展示。':''}</p>}
       </div>)}
   </section>;
