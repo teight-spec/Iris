@@ -1,0 +1,6 @@
+.usage-measure {align-items:flex-start;flex-wrap:wrap;}
+.usage-measure>span {min-width:0;}
+.usage-measure>strong {min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;text-align:right;}
+@media(max-width:520px){.usage-measure{gap:5px;}.usage-measure>strong{flex-basis:100%;text-align:left;}}
+
+.request-meter-details small{display:block;line-height:1.7;overflow-wrap:anywhere}.record-request>div{min-width:0;text-align:right}@media(max-width:520px){.record-request{flex-wrap:wrap}.record-request>div{flex-basis:100%;text-align:left}}

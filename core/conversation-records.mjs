@@ -1,3 +1,4 @@
+import {requestMeter} from './meter.mjs';
 import {verifiedProfile} from './provider.mjs';
 import {fail, hash, parse, text} from './util.mjs';
 import {resolvePriceEvidence} from './price-evidence.mjs';
@@ -239,6 +240,9 @@ export function taskRecord(store,{conversationId,runId}) {
         external, tool:external && typeof args?.toolName==='string'?args.toolName:null,
         remoteError:external && unpack(a.result)?.isError===true, at:a.created_at};
     }),
-    requests:requests.slice(0,64).map(q=>({model:requestProfile(q)?.model ?? null,state:q.state,
-      tokens:q.state==='settled'?q.input_tokens+q.output_tokens:null,at:q.created_at}))};
+    requests:requests.slice(0,64).map(q=>{const meter=requestMeter(q);return {model:requestProfile(q)?.model ?? null,state:q.state,
+      tokens:meter.input!==null&&meter.output!==null?meter.input+meter.output:null,at:q.created_at,
+      meter:{estimate:meter.estimate,held:meter.held,commitment:meter.commitment,priceSource:meter.priceSource,
+        priceBasis:meter.priceBasis,measurementUnknown:meter.measurementUnknown,invalid:meter.invalid,
+        budgetBlocked:meter.budgetBlocked,notSent:meter.notSent}};})};
 }

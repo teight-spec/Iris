@@ -24,7 +24,7 @@ function fixture(t) {
   const request=(rid,state='settled',cost=100)=>{
     const r=s.get('SELECT * FROM runs WHERE id=?',rid);
     s.run('INSERT INTO requests VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id(),rid,r.root_id,'2026-12',state,
-      200,50,700,state==='settled'?20:null,state==='settled'?5:null,cost,'fixture',at,json({model:'fixture'}));
+      200,50,700,state==='settled'?20:null,state==='settled'?5:null,cost,'fixture',at,json({}));
   };
   const artifact=(cid,rid,name)=>{
     const aid=id();s.run('INSERT INTO artifacts VALUES(?,?,?,?,?,?,?)',aid,cid,rid,name,'PRIVATE_BODY_'+name,hash(name),at);
@@ -114,7 +114,7 @@ test('local month separates dictation and restore holds, not_sent and malformed 
   f.request(root,'settled',null);
   month=buildPeriodLedger(s,{now});
   assert.equal(month.counts.measured,null);
-  assert.match(month.markdown,/已确认费用 待核实/);
+  assert.match(month.markdown,/已报用量对应估算 尚无可核验估价/);
   assert.equal(month.markdown.includes('SECRET_MONTH_GOAL'),false);
   assert.equal(month.markdown.includes('每一次请求都有回执'),false);
 });

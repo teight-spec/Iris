@@ -1,5 +1,6 @@
+import {monthlyBudgetMicroCNY} from './meter.mjs';
 import {handoffPreview,stageHandoff,handoffPending,claimHandoff,clearPendingHandoff,
-  refreshPendingReceiverEpoch,handoffMaterial} from './context-handoff.mjs';
+  refreshPendingReceiverEpoch,handoffMaterial,validateHandoffReconnect} from './context-handoff.mjs';
 import {blockedMcpRepeat,selectedReceiptMaterial} from './work-effects.mjs';
 import {revisionBudgetUsage,revisionMcpAttempts} from './revision-budget.mjs';
 import {isDeepSeekFlash} from './deepseek-protocol.mjs';
@@ -15,31 +16,70 @@ import {searchMemories} from './memory-search.mjs';
 import {recordArtifactProvenance,artifactStatus,readWorkArtifact,runDependencies,inheritRunDependencies} from './work-artifacts.mjs';
 import {workPreview,latestWork,revisionInput} from './work.mjs';
 import {RemoteMCP,mcpConfig,inputArguments,hasBuiltInDispatchProtocol} from './mcp.mjs';
-import {Store} from './store.mjs';import {profileInput,chatStream} from './provider.mjs';import {context,allowedTools} from './context.mjs';import {id,time,hash,json,parse,fail,object,text,integer} from './util.mjs';
+import {Store} from './store.mjs';import {profileInput,chatStream,verifiedProfile} from './provider.mjs';import {context,allowedTools} from './context.mjs';import {id,time,hash,json,parse,fail,object,text,integer} from './util.mjs';
 const terminal=new Set(['completed','cancelled','failed','interrupted']);const aliases={create_role:'创建角色',delegate:'交给角色',create_artifact:'保存附件',remember:'保存记忆',correct_memory:'更正记忆',forget:'忘记记忆',record_price:'记录价格',correct_price:'更正价格',delete_price:'删除价格'};
 export class Runtime{
  constructor(directory,{transport=chatStream,fixture=false,onChange=()=>{},key=()=>undefined,mcpClient=null}={}){this.store=new Store(directory);this.transport=transport;this.fixture=fixture;this.onChange=onChange;this.getKey=key;this.flashTurns=new FlashTurns();this.controllers=new Map();this.continuations=new Map();this.driving=new Set();this.tasks=new Map();this.mcpClient=mcpClient??new RemoteMCP({fixture});this.mcp=null;const savedMcp=this.store.get("SELECT value FROM meta WHERE key='mcp_config'");if(savedMcp){try{const saved=parse(savedMcp.value);if(saved)this.mcp=mcpConfig({endpoint:saved.endpoint,tool:saved.tool},{fixture});}catch{this.mcp=null;}}this.profile=null;const p=this.store.get("SELECT value FROM meta WHERE key='profile'");if(p)this.profile=parse(p.value);}
  changed(){this.onChange();}
  profileSet(p,{continueContextFor=null}={}){
-   const continued=continueContextFor!==null?this.store.conversation(continueContextFor):null;
+   if(continueContextFor!==null)this.store.conversation(continueContextFor);
    const profile=profileInput(p,{fixture:this.fixture});
    for(const run of this.store.all("SELECT id FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted')"))
      this.stop(run.id,'连接已改变，旧请求不继续');
-   this.store.tx(()=>{
-     if(continued && ['main','price'].includes(continued.kind) && this.profile?.fingerprint===profile.fingerprint)
-       refreshPendingReceiverEpoch(this.store,continued.id,profile,{fixture:this.fixture});
-     this.store.run("INSERT INTO meta VALUES('profile',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",json(profile));
-     this.store.run('UPDATE conversations SET epoch=epoch+1,segment=segment+CASE WHEN id=? THEN 0 ELSE 1 END',continueContextFor??'');
-     startConnectionSegments(this.store,continueContextFor);
-     if(this.profile)for(const c of this.store.all("SELECT id FROM conversations WHERE kind IN('main','price')"))
-       this.store.message(c.id,'system',c.id===continueContextFor?'已按你的确认继续此会话的上下文。':'连接已更换，开始新上下文；旧聊天未自动发送。');
-     this.store.bump();
-   });
+   this.store.tx(()=>this.applyConnectionSegments(profile,continueContextFor));
    this.flashTurns.clear();
    this.profile=profile;
    this.connected=true;
    this.changed();
    return {profile,keyPersisted:false};
+ }
+ disconnect(){
+   for(const run of this.store.all("SELECT id FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted')"))
+     this.stop(run.id,'连接已断开');
+   this.flashTurns.clear();
+   this.connected=false;
+   this.store.bump();
+   this.changed();
+   return {disconnected:true};
+ }
+ applyConnectionSegments(profile,continueContextFor,{requireHandoffRefresh=false}={}){
+   const continued=continueContextFor!==null?this.store.conversation(continueContextFor):null;
+   let refreshed=null;
+   if(continued && ['main','price'].includes(continued.kind) && this.profile?.fingerprint===profile.fingerprint)
+     refreshed=refreshPendingReceiverEpoch(this.store,continued.id,profile,{fixture:this.fixture});
+   if(requireHandoffRefresh&&!refreshed?.refreshed)fail('HANDOFF_RECONNECT_CHANGED','所选原话已改变，连接未恢复');
+   this.store.run("INSERT INTO meta VALUES('profile',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",json(profile));
+   this.store.run('UPDATE conversations SET epoch=epoch+1,segment=segment+CASE WHEN id=? THEN 0 ELSE 1 END',continueContextFor??'');
+   startConnectionSegments(this.store,continueContextFor);
+   if(this.profile)for(const c of this.store.all("SELECT id FROM conversations WHERE kind IN('main','price')"))
+     this.store.message(c.id,'system',c.id===continueContextFor?'已按你的确认继续此会话的上下文。':'连接已更换，开始新上下文；旧聊天未自动发送。');
+   this.store.bump();
+   return refreshed;
+ }
+ prepareHandoffReconnect(p){
+   if(this.closed||this.connected)fail('HANDOFF_RECONNECT_STATE','当前不是可恢复的未连接状态，请刷新后核对');
+   const profile=verifiedProfile(this.profile,{fixture:this.fixture});
+   if(!profile)fail('HANDOFF_RECEIVER','保存的接收方无法核验，请重新配置');
+   const selection=validateHandoffReconnect(this.store,profile,p,{fixture:this.fixture});
+   if(this.controllers.size||this.tasks.size||this.store.get(
+     "SELECT id FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted') LIMIT 1"))
+     fail('HANDOFF_RECONNECT_BUSY','仍有工作正在运行，未改变任何连接');
+   return {...selection,profile};
+ }
+ resumeHandoff(p){
+   const result=this.store.tx(()=>{
+     const prepared=this.prepareHandoffReconnect(p);
+     const refreshed=this.applyConnectionSegments(prepared.profile,prepared.conversationId,{requireHandoffRefresh:true});
+     return {resumed:true,conversationId:prepared.conversationId,selectionId:refreshed.selectionId,
+       epoch:this.store.conversation(prepared.conversationId).epoch,profile:prepared.profile};
+   });
+   this.flashTurns.clear();
+   this.continuations.clear();
+   this.profile=result.profile;
+   this.connected=true;
+   this.changed();
+   const {profile,...visible}=result;
+   return visible;
  }
  buildContext(run,profile,options={}){
    const fixture={fixture:this.fixture};
@@ -167,8 +207,9 @@ export class Runtime{
  stop(rid,reason){const ids=this.store.tx(()=>this.stopRows(rid,reason));for(const x of ids){this.controllers.get(x)?.abort();this.notifyParent(x,false);}this.changed();}
  checkRequestBudget(r,profile,inputBound){
    const month=this.store.usage(null),root=revisionBudgetUsage(this.store,r.root_id);
+   if(month.budgetBlocked||root.budgetBlocked)fail('METER_UNVERIFIED','旧请求计量或费用上界无法核验，保留已有资料；核对账本后再发送');
    const upper=Math.ceil(inputBound*profile.inputPrice+profile.outputTokens*profile.outputPrice);
-   if(month.committed+upper>100000000||root.committed+upper>20000000)fail('BUDGET_EXCEEDED','本地估算预算不足，未核实的费用仍占用额度');
+   if(month.committed+upper>monthlyBudgetMicroCNY||root.committed+upper>20000000)fail('BUDGET_EXCEEDED','本地估算预算不足，未核实的费用仍占用额度');
    if(root.calls>=24||root.tokens+inputBound+profile.outputTokens>64000)fail('TURN_LIMIT','本次任务已达到请求或 token 上限');
    return upper;
  }
@@ -412,7 +453,7 @@ export class Runtime{
    }
    const cache=reportedCache(this.store,last);
    const handoff=['main','price'].includes(conversation.kind)?
-     handoffPending(this.store,cid,this.connected?this.profile:null,{fixture:this.fixture}):null;
+     handoffPending(this.store,cid,this.profile,{fixture:this.fixture,connected:!!this.connected}):null;
    return {conversationId:cid,conversationName:conversation.name,preview,handoff,
      ...(isDeepSeekFlash(this.profile,{fixture:this.fixture})?{protocol:'deepseek-flash'}:{}),
      lastReported:last?.state==='settled'?{inputTokens:last.input_tokens,outputTokens:last.output_tokens,at:last.created_at,...(cache?{cache}:{})}:null,

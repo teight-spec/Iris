@@ -1,3 +1,4 @@
+import {usageCount,measuredNumber,RequestMeterDetails} from './usage-view';
 import React, {useEffect, useState, useRef} from 'react';
 import {api, command, Row, stateName} from './api';
 import {Dialog, ErrorText, Icon} from './components';
@@ -113,9 +114,9 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
           {record.actions.map((a:Row,i:number)=><div className="record-action" key={i}><time>{timeOnly(a.at)}</time>
             <div><strong>{a.title}{a.tool?' · '+a.tool:''}</strong><span>{a.external&&a.state==='approved'?(a.remoteError?'远端已返回错误':'已收到远端回执'):operations[a.state]??'状态待核实'}</span>
             {a.state==='remote_unknown'&&<p className="uncertain-effect">本机没有收到完整回执。远端可能已经执行，请先核对远端记录。Iris 不会自动重发。</p>}</div></div>)}</section>
-        <section><h3>模型请求</h3>{record.requests.map((q:Row,i:number)=><div className="record-request" key={i}><span>{q.model??'原模型未记录'}</span><small>{q.tokens!==null?q.tokens+' token':requests[q.state]??'待核实'}</small></div>)}
+        <section><h3>模型请求</h3>{record.requests.map((q:Row,i:number)=><div className="record-request" key={i}><span>{q.model??'原模型未记录'}</span><div><small>{measuredNumber(q.tokens)?usageCount(q.tokens)+' token':requests[q.state]??'待核实'}</small><RequestMeterDetails meter={q.meter}/></div></div>)}
           {!record.requests.length&&<p>没有模型请求记录。</p>}{record.truncated&&<small>这里只显示最早的 64 条记录。</small>}</section>
-        <footer className="record-ledger"><button type="button" disabled={busy} onClick={()=>void exportLedger()}><Icon name="file" size={15}/>导出任务账本</button><small>包含本任务及经核验委派的子任务请求，费用为本机估算。</small>
+        <footer className="record-ledger"><button type="button" disabled={busy} onClick={()=>void exportLedger()}><Icon name="file" size={15}/>导出任务账本</button><small>包含本任务及经核验委派的子任务请求，金额按请求保存的单价估算，不是实际账单。</small>
           <small>导出本会话操作、可见成果和记忆版本引用，不包含记忆正文。只写入你选择的文件。</small>
           {ledgerNotice&&<small role="status">{ledgerNotice}</small>}</footer></>}
     </div>}
@@ -129,7 +130,7 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
 function ReplyModelDetails({record}:{record:Row}) {
   return <><h3>生成这条回复的模型</h3><p className="record-model">{record.model?.model??'原模型未记录'}</p>
     {record.model&&<small>{record.model.host}</small>}
-    <p className="record-caption">{record.usage?'服务已报用量 · 输入 '+record.usage.input+' / 输出 '+record.usage.output+' token':'这次请求的实际用量未确认'}</p><CacheUsage cache={record.usage?.cache} show={record.model?.protocol==='deepseek-flash'||record.usage?.cache!=null}/></>;
+    <p className="record-caption">{record.usage?'服务已报用量 · 输入 '+usageCount(record.usage.input)+' / 输出 '+usageCount(record.usage.output)+' token':'这次请求的实际用量未确认'}</p><CacheUsage cache={record.usage?.cache} show={record.model?.protocol==='deepseek-flash'||record.usage?.cache!=null}/></>;
 }
 
 type PriceEvidenceValue = {

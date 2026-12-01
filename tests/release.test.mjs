@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,readFileSync,writeFileSync,existsSync,readdirSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {DatabaseSync} from 'node:sqlite';import {Store} from '../core/store.mjs';import {Recovery,encryptBackup,inspectDatabase} from '../core/recovery.mjs';import {CredentialVault} from '../core/vault.mjs';import {hash} from '../core/util.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,readFileSync,writeFileSync,existsSync,readdirSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {DatabaseSync} from 'node:sqlite';import {Store} from '../core/store.mjs';import {Recovery,encryptBackup,inspectDatabase,chargeHoldForRestore} from '../core/recovery.mjs';import {CredentialVault} from '../core/vault.mjs';import {hash} from '../core/util.mjs';
 const temp=()=>mkdtempSync(join(tmpdir(),'iris-next-release-')),pass='synthetic passphrase only',profile={endpoint:'https://example.invalid/v1/chat/completions',model:'fixture'};
 // Explicitly fake OS encryption contract. This does not exercise Keychain.
 const fake={async isAsyncEncryptionAvailable(){return true;},async encryptStringAsync(s){return Buffer.from('fake-cipher:'+Buffer.from(s).toString('base64'));},async decryptStringAsync(b){return {result:Buffer.from(b.toString().slice(12),'base64').toString(),shouldReEncrypt:false};}};
@@ -10,3 +10,30 @@ test('crash checkpoints preserve old selection before pointer and complete candi
 test('untrusted database triggers, bad artifact hash and symlink recovery pointer are rejected',()=>{const root=temp(),s=realistic(root);s.db.exec("CREATE TRIGGER unexpected AFTER INSERT ON messages BEGIN SELECT 1; END");assert.throws(()=>inspectDatabase(join(root,'state','iris.sqlite')),{code:'RESTORE_SCHEMA'});s.db.exec('DROP TRIGGER unexpected');s.run("UPDATE artifacts SET sha256='wrong'");assert.throws(()=>inspectDatabase(join(root,'state','iris.sqlite')),{code:'RESTORE_ARTIFACT'});s.close();symlinkSync(join(root,'state','iris.sqlite'),join(root,'current-store.json'));assert.throws(()=>new Recovery(root).storePath(),{code:'UNSAFE_PATH'});});
 
 test('real SIGKILL during recovery pointer commit selects a complete database without changing old bytes',async()=>{const {spawnSync}=await import('node:child_process');for(const phase of ['before_pointer','file_synced','published','after_pointer']){const root=temp(),s=realistic(root),r=new Recovery(root),target=join(root,'b');r.export(s,target,pass);const prepared=r.prepare(target,pass);s.close();const old=hash(readFileSync(join(root,'state','iris.sqlite'))),child=spawnSync(process.execPath,[new URL('./fixtures/recovery-crash.mjs',import.meta.url).pathname,root,prepared.restoreId,phase]);assert.equal(child.signal,'SIGKILL');assert.equal(hash(readFileSync(join(root,'state','iris.sqlite'))),old);assert.equal(r.selected()==='state',['before_pointer','file_synced'].includes(phase));const restored=new Store(r.storePath());assert.equal(restored.get('SELECT count(*) n FROM messages').n,5000);restored.close();}});
+
+test('restoring an older backup still works with an unpriceable current ledger and preserves the monthly boundary',async t=>{
+  const {Runtime}=await import('../core/runtime.mjs');
+  const {monthlyBudgetMicroCNY}=await import('../core/meter.mjs');
+  const root=temp(), recovery=new Recovery(root), original=new Store(recovery.storePath());
+  const period=new Date().toISOString().slice(0,7);
+  const target=join(root,'prior.irisbackup');
+  recovery.export(original,target,pass);
+  const candidate=recovery.prepare(target,pass);
+  assert.equal(chargeHoldForRestore(original.usage()),0);
+  original.audit(null,'DictationClaimed',{period,upperCost:'damaged'});
+  const usage=original.usage();
+  assert.equal(usage.committed,null);
+  assert.equal(chargeHoldForRestore(usage),monthlyBudgetMicroCNY);
+  assert.equal(chargeHoldForRestore(undefined),monthlyBudgetMicroCNY);
+  assert.equal(chargeHoldForRestore({...usage,knownCommitted:monthlyBudgetMicroCNY+10}),monthlyBudgetMicroCNY+10);
+  original.close();
+  recovery.activate(candidate.restoreId,{chargeHold:chargeHoldForRestore(usage)});
+  const runtime=new Runtime(recovery.storePath(),{fixture:true});
+  t.after(()=>runtime.close());
+  runtime.profileSet({...profile,inputPrice:2,outputPrice:8});
+  const source=runtime.store.message('iris','user','Synthetic paid request');
+  const run=runtime.newRun('iris',source);
+  assert.equal(runtime.store.usage().recoveryHold,monthlyBudgetMicroCNY);
+  assert.throws(()=>runtime.checkRequestBudget(runtime.store.get('SELECT * FROM runs WHERE id=?',run),runtime.profile,1024),
+    {code:'BUDGET_EXCEEDED'});
+});

@@ -88,7 +88,7 @@
   font-size:11px;
   color:#60738b
 }
-.handoff-composer>button{
+.handoff-actions button{
   font-size:11px;
   min-height:30px;
   flex-shrink:0
@@ -103,4 +103,23 @@
   .handoff-composer details{
     flex-basis:100%
   }
+}
+
+.handoff-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.handoff-actions .handoff-reconnect{color:#503d88;border-color:#cdc2e2}
+.reconnect-dialog{width:min(470px,calc(100vw - 30px));max-height:calc(100dvh - 30px);overflow:auto}
+.reconnect-dialog form{display:grid;gap:16px}
+.reconnect-recipient{display:grid;gap:4px;border-inline-start:2px solid #b3a1ce;padding-inline-start:12px}
+.reconnect-recipient span,.reconnect-key small,.reconnect-scope small{font-size:12px;color:#526079}
+.reconnect-recipient strong{font-size:17px;line-height:1.5}
+.reconnect-recipient code{font-size:12px;color:#525a6c;overflow-wrap:anywhere}
+.reconnect-note{margin:0;font-size:13px;line-height:1.7}
+.reconnect-dialog label.reconnect-key{display:block;margin:0}
+.reconnect-key input{display:block;width:100%;margin-top:6px}
+.reconnect-dialog .check{display:flex;align-items:center;gap:8px;margin:0}
+.reconnect-scope small{display:block;margin:5px 0 0 22px;line-height:1.6}
+.reconnect-dialog footer{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:500px){
+  .handoff-composer:has(.handoff-reconnect){display:grid;gap:4px}
+  .handoff-actions{justify-content:flex-start}
 }

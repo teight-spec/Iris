@@ -37,7 +37,8 @@ export default {
 
       const ledger = buildRunLedger(runtime.store, {conversationId: 'iris', runId: sent.runId});
       assert.match(ledger.markdown, /共 2 次模型请求/);
-      assert.match(ledger.markdown, /已确认费用/);
+      assert.doesNotMatch(ledger.markdown, /已确认费用/);
+      assert.match(ledger.markdown, /估算|估价/);
       assert.match(ledger.markdown, /这次任务没有留下无法核实的记录/);
       assert.deepEqual(requestsFor(runtime, sent.runId).map((row) => row.state), ['settled', 'settled']);
     });

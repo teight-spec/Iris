@@ -1,3 +1,4 @@
+import {requestMeter,projectRequests} from './meter.mjs';
 import {text,fail,parse,hash} from './util.mjs';
 import {decisionNoticesFor,actionTitles} from './conversation-records.mjs';
 
@@ -11,7 +12,7 @@ const requestStates={
   reserved:'已预留 · 未确认是否发送',
   not_sent:'确认未发送',
   claimed:'已发送 · 等待回执',
-  settled:'已结算',
+  settled:'用量已报',
   unknown:'结果未知'
 };
 
@@ -34,7 +35,12 @@ const states={
 
 const count=value=>Number.isSafeInteger(value)&&value>=0;
 const yuan=value=>count(value)?`¥${(value/1e6).toFixed(4)}`:'待核实';
-const sum=(rows,key)=>rows.every(row=>count(row[key]))?rows.reduce((n,row)=>n+row[key],0):null;
+const reportedSubtotal=p=>p.measuredRequestCount>0
+  ? `已报小计输入 ${p.knownInputTokens??'待核实'} / 输出 ${p.knownOutputTokens??'待核实'} token`
+  : '尚无可核验已报用量';
+const knownEstimate=(p,rows)=>rows.some(row=>requestMeter(row).estimate!==null)
+  ? yuan(p.knownMeasuredCostEstimate) : '尚无可核验估价';
+const heldSummary=p=>p.held===null?`总额待核实（已知占额小计 ${yuan(p.knownHeld)}）`:yuan(p.held);
 const decode=value=>{try{return parse(value);}catch{return null;}};
 const limit=256;
 const short=(value)=>String(value||'').slice(0,8);
@@ -60,8 +66,10 @@ function requestRow(request,index){
   try{model=parse(request.profile_snapshot||'{}')?.model??null;}catch{model=null;}
   if(typeof model!=='string')model=null;
   const tokens=settled?`${count(request.input_tokens)?request.input_tokens:'待核实'} / ${count(request.output_tokens)?request.output_tokens:'待核实'}`:'—';
-  const cost=request.state==='not_sent'?'未发送 · 不计入占额':settled?yuan(request.cost):`≤ ${yuan(request.upper_cost)}`;
-  return `| ${index+1} | ${cell(at(request.created_at))} | ${cell(model||'未记录')} | ${cell(requestStates[request.state]||request.state)} | ${tokens} | ${cost} | ${short(request.id)} |`;
+  const meter=requestMeter(request);
+  const source={direct:'官方域名标识·设置单价',custom:'自定义公网端点·设置单价',local:'回环端点·设置单价',unattributed:'旧记录价格来源待核实'}[meter.priceSource];
+  const cost=meter.notSent?'未发送 · 不计入占额':meter.estimate!==null?yuan(meter.estimate):`待核实 · 占额 ${yuan(meter.commitment)}`;
+  return `| ${index+1} | ${cell(at(request.created_at))} | ${cell(model||'未记录')} | ${cell(meter.invalid?'计量异常 · 待核实':requestStates[request.state]||request.state)} | ${tokens} | ${cost} | ${short(request.id)} · ${source} |`;
 }
 
 function actionRow(action){
@@ -72,14 +80,15 @@ function actionRow(action){
 function uncertaintyLines({requests,actions,decisions}){
   const lines=[];
   for(const [index,request]of requests.entries()){
-    if(request.state==='settled'||request.state==='not_sent')continue;
-    if(request.state==='unknown'){
-      lines.push(`- 第 ${index+1} 次模型请求（${at(request.created_at)}）：已发出但未收到完整回执。费用按上限 ${yuan(request.upper_cost)} 计入月度估算，实际可能更低或为零。`);
-    }else if(request.state==='claimed'){
-      lines.push(`- 第 ${index+1} 次模型请求（${at(request.created_at)}）：已发送，仍在等待回执。费用按上限 ${yuan(request.upper_cost)} 计入。`);
-    }else{
-      lines.push(`- 第 ${index+1} 次模型请求（${at(request.created_at)}）：已预留额度，但无法确认是否发出。费用按上限 ${yuan(request.upper_cost)} 计入。`);
-    }
+    const meter=requestMeter(request);
+    if(meter.notSent||!meter.unknownCost&&!meter.invalid&&!meter.measurementUnknown)continue;
+    const status=request.state==='settled'
+      ? '服务返回了用量，但估价或计量记录无法核验'
+      : request.state==='unknown'?'未收到完整回执，是否执行或计费仍待核实'
+      : request.state==='claimed'?'已发起请求，仍在等待回执'
+      : request.state==='reserved'?'已预留额度，但无法确认是否发出':'请求状态无法核验';
+    const hold=meter.held===null?'安全占额上界待核实':`保守占额 ${yuan(meter.held)}`;
+    lines.push(`- 第 ${index+1} 次模型请求（${at(request.created_at)}）：${status}；${hold}。占额不代表实际费用，不会自动重发。`);
   }
   for(const action of actions){
     if(action.state==='remote_unknown'||action.state==='remote_claimed'){
@@ -176,18 +185,11 @@ export function buildRunLedger(store,{conversationId,runId,now=new Date(),appVer
   const labelledActions=actions.map(action=>({...action,title:Object.hasOwn(actionTitles,action.type)?actionTitles[action.type]:'未识别的操作'}));
 
   const settled=requests.filter(request=>request.state==='settled');
-  const held=requests.filter(request=>['reserved','claimed','unknown'].includes(request.state));
-  const totals={
-    requests:requests.length,
-    settled:settled.length,
-    unknown:held.length,
-    measuredCost:sum(settled,'cost'),
-    upperCost:sum(held,'upper_cost'),
-    inputTokens:sum(settled,'input_tokens'),
-    outputTokens:sum(settled,'output_tokens'),
-    actions:labelledActions.length,
-    artifacts:artifacts.length
-  };
+  const projection=projectRequests(requests,{truncated:requests.length>=limit});
+  const totals={requests:projection.calls,settled:settled.length,unknown:projection.unknownCostCount,
+    measuredCost:projection.measuredCostEstimate,upperCost:projection.held,
+    inputTokens:projection.measuredInputTokens,outputTokens:projection.measuredOutputTokens,
+    actions:labelledActions.length,artifacts:artifacts.length};
 
   const models=[...new Set(settled.map(request=>{try{return parse(request.profile_snapshot||'{}')?.model;}catch{return null;}}).filter(value=>typeof value==='string').map(value=>cell(value)))];
   const section=[];
@@ -204,17 +206,18 @@ export function buildRunLedger(store,{conversationId,runId,now=new Date(),appVer
   if(children.length)section.push('委派状态：'+children.map(child=>`${short(child.id)} ${states[child.state]??'待核实'}`).join('；'));
   section.push('## 结论');
   section.push('');
-  section.push(`共 ${totals.requests} 次模型请求：${totals.settled} 次已结算，${totals.unknown} 次无法核实。`);
+  section.push(`共 ${totals.requests} 次模型请求：${projection.measuredRequestCount} 次用量已报，${totals.unknown} 次估价待核实。`);
   section.push('');
-  section.push(`已确认费用 ${yuan(totals.measuredCost)}（输入 ${totals.inputTokens??'待核实'} / 输出 ${totals.outputTokens??'待核实'} token）；未确认部分按上限 ${yuan(totals.upperCost)} 计入月度估算。`);
+  section.push(`${reportedSubtotal(projection)}；已报用量对应估算 ${knownEstimate(projection,requests)}；未核实部分的保守占额 ${heldSummary(projection)}。`);
   section.push('');
+  section.push(`已知金额小计 ${knownEstimate(projection,requests)}；估价未知 ${projection.unknownCostCount} 项，异常 ${projection.invalidCount} 项。`);
   section.push(`另有 ${totals.actions} 条操作提议、${totals.artifacts} 份附件。`);
   section.push('');
 
   section.push('## 请求明细');
   section.push('');
   if(requests.length){
-    section.push('| # | 时间 | 模型 | 状态 | 输入 / 输出 token | 费用 | 请求 |');
+    section.push('| # | 时间 | 模型 | 状态 | 输入 / 输出 token | 估价 / 占额 | 请求 |');
     section.push('| --- | --- | --- | --- | --- | --- | --- |');
     requests.forEach((request,index)=>section.push(requestRow(request,index)));
   }else{
@@ -251,7 +254,7 @@ export function buildRunLedger(store,{conversationId,runId,now=new Date(),appVer
   section.push('');
   section.push('---');
   section.push('');
-  section.push('这份账本由 Iris 从本机数据库生成，没有联网。费用是按你填写的单价估算的，不是账单；「已结算」表示服务返回了用量，仍不等于服务商的最终计费。');
+  section.push('这份账本由 Iris 从本机数据库生成，没有联网。费用是按你填写的单价估算的，不是账单；「用量已报」只表示收到用量记录，不等于服务商的最终计费。端点标识不证明账单账户或代理关系。');
 
   const filename=`Iris账本-${stamp(now)}-${short(run.id)}.md`;
   return {markdown:`${section.join('\n')}\n`,filename,counts:totals};
@@ -266,29 +269,31 @@ export function buildPeriodLedger(store,{now=new Date(),appVersion=''}){
     JOIN runs r ON r.id=q.run_id JOIN conversations c ON c.id=r.conversation_id
     WHERE q.period=? ORDER BY q.rowid LIMIT 4097`,period);
   if(rows.length>4096)fail('LEDGER_LIMIT','本月超过4096条模型请求；未生成可能缺项的月账本，请缩小导出范围');
-  const validAccounting=rows.every(row=>row.state==='not_sent'||row.state==='settled'&&count(row.cost)&&count(row.input_tokens)&&count(row.output_tokens)||['reserved','claimed','unknown'].includes(row.state)&&count(row.upper_cost));
-  const pending=rows.filter(row=>['reserved','claimed','unknown'].includes(row.state));
+  const validAccounting=!totals.budgetBlocked;
+  const pending=rows.filter(row=>requestMeter(row).unknownCost);
   const byConversation=new Map();
   for(const row of rows){
-    const entry=byConversation.get(row.conversation_id)??{name:short(row.conversation_id),settled:0,pending:0,measured:0,upper:0};
-    if(row.state==='settled'){entry.settled+=1;entry.measured=count(entry.measured)&&count(row.cost)?entry.measured+row.cost:null;}
-    else if(['reserved','claimed','unknown'].includes(row.state)){entry.pending+=1;entry.upper=count(entry.upper)&&count(row.upper_cost)?entry.upper+row.upper_cost:null;}
+    const entry=byConversation.get(row.conversation_id)??{name:short(row.conversation_id),rows:[]};
+    entry.rows.push(row);
     byConversation.set(row.conversation_id,entry);
   }
+  const pendingProjection=projectRequests(pending);
 
   const lines=[];
   lines.push(`# 本月账本 · ${period}`);
   lines.push('');
   lines.push(`- 导出于：${at(now.toISOString())}${appVersion?` · Iris ${appVersion}`:''}`);
-  lines.push(`- 模型请求：${totals.calls} 次 · 已确认费用 ${yuan(sum(rows.filter(row=>row.state==='settled'),'cost'))} · 保守占额 ${yuan(validAccounting?totals.committed:null)}`);
+  lines.push(`- 模型请求：${totals.calls} 次 · 已报用量对应估算 ${knownEstimate(totals,rows)} · 保守占额 ${yuan(validAccounting?totals.committed:null)}`);
   if(totals.recoveryHold)lines.push(`- 恢复保守占额：${yuan(totals.recoveryHold)}；不是模型请求或已确认账单。`);
-  if(totals.dictationCalls)lines.push(`- 听写：${totals.dictationCalls} 次 · 估算 ${yuan(totals.dictationCostEstimate)} · 待核实 ${totals.dictationUnknown} 次`);
+  if(totals.dictationCalls)lines.push(`- 听写：${totals.dictationCalls} 次 · 上限估算（含已完成，仍保守占额） ${yuan(totals.dictationCostEstimate)} · 待核实 ${totals.dictationUnknown} 次`);
   lines.push('');
+  lines.push(`已知金额小计 ${knownEstimate(totals,rows)}；估价未知 ${totals.unknownCostCount} 项，异常 ${totals.invalidCount} 项。`);
+  if(totals.budgetBlocked)lines.push('计量缺少安全上界，新的扣额请求已阻止；待核实不等于免费。');
   lines.push('## 结论');
   lines.push('');
-  lines.push(`服务已报用量 ${rows.filter(row=>row.state==='settled').every(row=>count(row.input_tokens)&&count(row.output_tokens))?rows.filter(row=>row.state==='settled').reduce((n,row)=>n+row.input_tokens+row.output_tokens,0):'待核实'} token，对应费用估算 ${yuan(sum(rows.filter(row=>row.state==='settled'),'cost'))}。`);
+  lines.push(`${reportedSubtotal(totals)}；已报用量对应估算小计 ${knownEstimate(totals,rows)}。`);
   lines.push('');
-  lines.push(`仍有 ${pending.length} 项待核实（其中 ${rows.filter(row=>row.state==='unknown').length} 项结果完全未知），按上限 ${yuan(sum(pending,'upper_cost'))} 计入本月占额；这部分不是账单，是为了不让未知被当成零。`);
+  lines.push(`仍有 ${pending.length} 项待核实（其中 ${rows.filter(row=>row.state==='unknown').length} 项结果完全未知），保守占额 ${heldSummary(pendingProjection)}；这部分不是账单，占额由同源计量规则核验或重建。`);
   lines.push('');
 
   lines.push('## 无法确认的请求');
@@ -297,7 +302,7 @@ export function buildPeriodLedger(store,{now=new Date(),appVersion=''}){
     lines.push('| 时间 | 会话 | 状态 | 上限 | 请求 |');
     lines.push('| --- | --- | --- | --- | --- |');
     for(const row of pending){
-      lines.push(`| ${cell(at(row.created_at))} | ${short(row.conversation_id)} | ${cell(requestStates[row.state]||row.state)} | ≤ ${yuan(row.upper_cost)} | ${short(row.id)} |`);
+      lines.push(`| ${cell(at(row.created_at))} | ${short(row.conversation_id)} | ${cell(requestMeter(row).invalid?'计量异常 · 待核实':requestStates[row.state]||row.state)} | ${requestMeter(row).held===null?'安全上界待核实':'≤ '+yuan(requestMeter(row).held)} | ${short(row.id)} |`);
     }
   }else{
     lines.push('本月没有等待回执的模型请求；已确认未发送不等于已收到回执。');
@@ -307,10 +312,11 @@ export function buildPeriodLedger(store,{now=new Date(),appVersion=''}){
   lines.push('## 按会话');
   lines.push('');
   if(byConversation.size){
-    lines.push('| 会话 | 已结算 | 待核实 | 已确认费用 | 待核实用上限 |');
+    lines.push('| 会话 | 用量已报 | 估价待核实 | 已报用量对应估算小计 | 保守占额 |');
     lines.push('| --- | --- | --- | --- | --- |');
     for(const entry of byConversation.values()){
-      lines.push(`| ${cell(entry.name)} | ${entry.settled} | ${entry.pending} | ${yuan(entry.measured)} | ${yuan(entry.upper)} |`);
+      const projected=projectRequests(entry.rows);
+      lines.push(`| ${cell(entry.name)} | ${projected.measuredRequestCount} | ${projected.unknownCostCount} | ${knownEstimate(projected,entry.rows)} | ${heldSummary(projected)} |`);
     }
   }else{
     lines.push('本月没有记录到任何请求。');
@@ -320,5 +326,5 @@ export function buildPeriodLedger(store,{now=new Date(),appVersion=''}){
   lines.push('');
   lines.push('按月聚合的数字与设置里的「本月本机账本」同源，都来自本机数据库，没有联网。单价是你填写的估算，不代表服务商的最终计费。');
 
-  return {markdown:`${lines.join('\n')}\n`,filename:`Iris月账-${period.replace('-','')}.md`,counts:{period,requests:totals.calls,unknown:pending.length,unresolved:totals.unknown,committed:validAccounting?totals.committed:null,measured:sum(rows.filter(row=>row.state==='settled'),'cost')}};
+  return {markdown:`${lines.join('\n')}\n`,filename:`Iris月账-${period.replace('-','')}.md`,counts:{period,requests:totals.calls,unknown:pending.length,unresolved:totals.unknown,committed:validAccounting?totals.committed:null,measured:totals.measuredCostEstimate,knownMeasured:totals.knownMeasuredCostEstimate,unknownCostCount:totals.unknownCostCount,budgetBlocked:totals.budgetBlocked}};
 }

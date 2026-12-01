@@ -1,4 +1,4 @@
-import {hash,fail} from './util.mjs';
+import {hash,fail,object} from './util.mjs';
 import {verifiedProfile} from './provider.mjs';
 import {connectionFloor,memoryInConnection,priceInConnection} from './connection-scope.mjs';
 import {checkedAttachment} from './composition.mjs';
@@ -201,8 +201,8 @@ export function handoffPending(store,cid,profile,options={}) {
  const slot=pendingSlot(store,cid);
  if(!slot)return null;
  const {record}=slot;
- if(!record)return {selectionId:slot.selectionId,count:0,usable:false,receiver:null,items:[]};
- const base={selectionId:record.selectionId,count:record.refs.length,usable:false,
+ if(!record)return {selectionId:slot.selectionId,count:0,state:'invalid',usable:false,receiver:null,items:[]};
+ const base={selectionId:record.selectionId,count:record.refs.length,state:'invalid',usable:false,
   receiver:record.receiver,items:record.refs.map(ref=>({id:ref.id}))};
  try{
   if(record.owner!==cid||!same(checkedReceiver(store,profile,options),record.receiver)||
@@ -210,7 +210,14 @@ export function handoffPending(store,cid,profile,options={}) {
        (owner.epoch===record.target.epoch&&owner.segment===record.target.segment)))return base;
   const quotes=quoteRows(store,record);
   materialFor(quotes);
-  return {...base,usable:true,items:quotes};
+  const connected=options.connected??!!profile;
+  if(!connected){
+   if(owner.epoch!==record.target.epoch||owner.segment!==record.target.segment||
+      store.get(`SELECT id FROM runs WHERE conversation_id=? AND segment=?
+       AND parent_run IS NULL AND root_id=id LIMIT 1`,cid,record.target.segment))return base;
+   return {...base,state:'reconnectable'};
+  }
+  return {...base,state:'ready',usable:true,items:quotes};
  }catch{return base;}
 }
 
@@ -326,4 +333,23 @@ export function refreshPendingReceiverEpoch(store,cid,profile,{fixture=false}={}
   store.run('UPDATE meta SET value=? WHERE key=?',JSON.stringify(updated),pendingKey(cid));
   return {refreshed:true,selectionId:updated.selectionId,count:updated.refs.length};
  });
+}
+
+
+/** Read-only preflight. This proves a narrow reviewed draft is recoverable, not that
+ * a credential exists or that any request has been authorized to run. */
+export function validateHandoffReconnect(store,profile,p,{fixture=false}={}) {
+ object(p,['conversationId','selectionId','expectedEpoch','expectedDraftRevision','receiver']);
+ if(Object.keys(p).length!==5||typeof p.selectionId!=='string'||!/^[a-f0-9]{64}$/.test(p.selectionId)||
+    typeof p.receiver!=='string'||!/^[a-f0-9]{64}$/.test(p.receiver)||
+    !integer(p.expectedEpoch)||!integer(p.expectedDraftRevision))invalid('RECONNECT_CHANGED');
+ const owner=ownerFor(store,p.conversationId);
+ const receiver=checkedReceiver(store,profile,{fixture});
+ const draft=store.get('SELECT revision FROM drafts WHERE conversation_id=?',owner.id);
+ const pending=handoffPending(store,owner.id,profile,{fixture,connected:false});
+ if(owner.epoch!==p.expectedEpoch||draft?.revision!==p.expectedDraftRevision||
+    receiver.fingerprint!==p.receiver||!pending||pending.selectionId!==p.selectionId||
+    pending.state!=='reconnectable')invalid('RECONNECT_CHANGED');
+ return {conversationId:owner.id,selectionId:pending.selectionId,expectedEpoch:owner.epoch,
+  expectedDraftRevision:draft.revision,receiver};
 }
