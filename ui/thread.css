@@ -216,3 +216,5 @@
 .price-evidence-comparison .price-evidence-amount{display:block;margin-top:3px}
 .price-evidence-coverage{border-top:1px solid var(--rule);padding-top:10px;margin:8px 0 0;font-size:12px;color:var(--quiet);line-height:1.8;overflow-wrap:anywhere}
 @media(max-width:520px){.price-evidence-comparison{grid-template-columns:minmax(0,1fr);gap:13px}.price-evidence-comparison>div + div{border-top:1px solid var(--rule);padding-top:12px}.price-evidence-heading{gap:3px 12px}}
+
+.context-recovery{width:min(100%,740px);margin:0 auto 12px;border-left:2px solid var(--rule);padding:2px 0 2px 12px}.context-recovery p{font-size:12px;line-height:1.7;color:var(--quiet);margin:0 0 7px}.context-recovery button{font-size:12px;min-height:34px;max-width:100%;white-space:normal;text-align:left}.cache-usage{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

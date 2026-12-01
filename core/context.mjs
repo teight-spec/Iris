@@ -35,7 +35,7 @@ function artifactIndex(store,cid,run,scopeRunOnly){
  return {items,bounded:true,hasMore:rows.length>items.length,scope:'当前会话产物；不含正文，可按id读取并核对来源状态'};
 }
 
-export function context(store,run,profile,{append=[],memoryRefs=[],priceRefs=[],mcp=null,scopeRunOnly=false}={}){
+export function context(store,run,profile,{append=[],memoryRefs=[],priceRefs=[],mcp=null,scopeRunOnly=false,flashTurns=null,frozenSystem=null}={}){
  const c=store.conversation(run.conversation_id);
  const roles=c.kind==='main'?store.all("SELECT id,name,purpose FROM conversations WHERE kind='role' AND id NOT LIKE 'room:%'").map(r=>({...r,purpose:r.purpose.slice(0,80),purposeIsSummary:r.purpose.length>80})):[];
  const completed=c.kind==='main'?store.all("SELECT r.id,c.name FROM runs r JOIN conversations c ON c.id=r.conversation_id JOIN runs p ON p.id=r.parent_run WHERE p.conversation_id=? AND p.epoch=? AND r.state='completed' ORDER BY r.updated_at DESC LIMIT 8",c.id,c.epoch):[];
@@ -58,12 +58,16 @@ ${roleData}
 可用角色：${json(roles)}。可按需读取的委派结果：${json(completed)}。
 当前会话产物索引：${json(artifacts)}。
 ${remote}`;
- const rows=(scopeRunOnly?store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' AND (id=? OR run_id=?) ORDER BY rowid DESC LIMIT 60",c.id,c.segment,run.source_message??'',run.id):store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' ORDER BY rowid DESC LIMIT 60",c.id,c.segment)).reverse();
- const suppressed=new Set(store.all('SELECT source_id FROM suppressed').map(r=>r.source_id));
  // Raw transcript suppression prevents stale verbatim replay. It is separate
  // from fact validity: a sibling active fact from the same source remains valid.
  const validMemory=x=>{const m=store.get('SELECT * FROM memories WHERE id=?',x.id??x);return m?.state==='active'&&(x.revision===undefined||m.revision===x.revision)&&hash(store.get('SELECT body FROM messages WHERE id=? AND conversation_id=?',m.source_id,m.owner)?.body??'')===m.source_hash;};
  const validPrice=x=>{const p=store.get('SELECT * FROM prices WHERE id=?',x.id??x);return p?.state==='active'&&(x.revision===undefined||p.revision===x.revision);};
+ for(const ref of memoryRefs)if(!validMemory(ref))fail('CONTEXT_REVOKED','记忆或来源已变更，旧上下文停止');
+ for(const ref of priceRefs)if(!validPrice(ref))fail('CONTEXT_REVOKED','价格来源已失效');
+ if(flashTurns)return flashTurns.context({store,run,owner:c,profile,system:frozenSystem??system,
+   tools:allowedTools(c.kind,!!mcp),append,scopeRunOnly,validMemory,validPrice});
+ const rows=(scopeRunOnly?store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' AND (id=? OR run_id=?) ORDER BY rowid DESC LIMIT 60",c.id,c.segment,run.source_message??'',run.id):store.all("SELECT * FROM messages WHERE conversation_id=? AND segment=? AND role IN('user','assistant') AND status='complete' ORDER BY rowid DESC LIMIT 60",c.id,c.segment)).reverse();
+ const suppressed=new Set(store.all('SELECT source_id FROM suppressed').map(r=>r.source_id));
  const base=[];
  for(const m of rows){
   const refs=parse(m.memory_refs),prices=parse(m.price_refs);
@@ -77,8 +81,6 @@ ${remote}`;
  const bound=()=>Buffer.byteLength(json({messages,tools:schemas}))+messages.length*32+128;
  while(bound()>ceiling&&base.length>1){base.shift();if(base[0]?.message.role==='assistant')base.shift();messages=[{role:'system',content:system},...base.map(x=>x.message),...append];}
  if(bound()>ceiling)fail('CONTEXT_TOO_LARGE','本次输入或工具结果超过上下文预算；请缩短或开始新上下文');
- for(const ref of memoryRefs)if(!validMemory(ref))fail('CONTEXT_REVOKED','记忆或来源已变更，旧上下文停止');
- for(const ref of priceRefs)if(!validPrice(ref))fail('CONTEXT_REVOKED','价格来源已失效');
  const unique=refs=>[...new Map(refs.map(x=>[json(x),x])).values()];
  return {messages,tools:schemas,inputBound:bound(),historyCount:base.length,memoryRefs:unique(base.flatMap(x=>x.memoryRefs)),priceRefs:unique(base.flatMap(x=>x.priceRefs))};
 }

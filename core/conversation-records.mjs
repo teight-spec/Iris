@@ -1,5 +1,6 @@
 import {fail, hash, parse, text} from './util.mjs';
 import {resolvePriceEvidence} from './price-evidence.mjs';
+import {reportedCache} from './request-usage.mjs';
 
 const version = value => Number.isSafeInteger(value) && value > 0 ? value : null;
 const unpack = raw => { try { return JSON.parse(raw); } catch { return null; } };
@@ -86,6 +87,8 @@ export function messageRecord(store, {conversationId,messageId}) {
   const record = {kind:'reply', at:row.created_at, actor:row.actor_name || null, model:requestProfile(request),
     status:row.status, usage:request?.state === 'settled' ? {input:request.input_tokens,output:request.output_tokens} : null,
     contextRecorded:false, facts:[], restrictedCount:0, omitted:0, priceContext:store.conversation(owner).kind === 'price'};
+  const cache = reportedCache(store,request);
+  if (record.usage && cache) record.usage.cache=cache;
   if (record.priceContext) record.priceLookups=null;
   const origin=store.get('SELECT m.body,m.attachment FROM runs r JOIN messages m ON m.id=r.source_message AND m.conversation_id=r.conversation_id WHERE r.id=? AND r.conversation_id=?',row.run_id,owner);
   if(origin){const a=unpack(origin.attachment);const goal=(a?.type==='work_revision'?a.changes:a?.type==='delegated_task'?a.task:null)??origin.body;record.input=typeof goal==='string'?goal.slice(0,2000):null;record.inputTruncated=typeof goal==='string'&&goal.length>2000;}
@@ -93,6 +96,9 @@ export function messageRecord(store, {conversationId,messageId}) {
   const event = store.get(`SELECT detail FROM audits WHERE run_id=? AND type='ContextAssembled'
     AND json_valid(detail) AND json_extract(detail,'$.requestId')=? LIMIT 1`, row.run_id, request.id);
   const detail = unpack(event?.detail);
+  if (record.model && detail?.profileFingerprint === request.profile_hash && detail?.protocol === 'deepseek-flash') {
+    record.model.protocol='deepseek-flash';
+  }
   if (record.priceContext && record.model && detail?.profileFingerprint === request.profile_hash) {
     record.priceLookups=resolvePriceEvidence(store,detail.priceLookupEvidence,row);
   }

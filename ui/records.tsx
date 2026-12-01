@@ -113,7 +113,7 @@ export function ConversationRecord({selection,revision,close,changed}:{selection
 function ReplyModelDetails({record}:{record:Row}) {
   return <><h3>生成这条回复的模型</h3><p className="record-model">{record.model?.model??'原模型未记录'}</p>
     {record.model&&<small>{record.model.host}</small>}
-    <p className="record-caption">{record.usage?'服务已报用量 · 输入 '+record.usage.input+' / 输出 '+record.usage.output+' token':'这次请求的实际用量未确认'}</p></>;
+    <p className="record-caption">{record.usage?'服务已报用量 · 输入 '+record.usage.input+' / 输出 '+record.usage.output+' token':'这次请求的实际用量未确认'}</p><CacheUsage cache={record.usage?.cache} show={record.model?.protocol==='deepseek-flash'||record.usage?.cache!=null}/></>;
 }
 
 type PriceEvidenceValue = {
@@ -160,4 +160,11 @@ function PriceEvidenceDetails({value}:{value?:PriceEvidenceValue}) {
     {(value.brand||value.spec)&&<p className="price-evidence-description">{[value.brand,value.spec].filter(Boolean).join(' · ')}</p>}
     <p className="price-evidence-description">{quantityKnown?'数量 '+value.quantity+(value.unit?' '+value.unit:''):'数量未记录'}{value.date?' · 购买日期 '+value.date:''}</p>
   </div>;
+}
+
+export function CacheUsage({cache,show}:{cache?:{hit?:number;miss?:number}|null;show:boolean}) {
+  if(!show)return null;
+  const count=(value?:number)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value.toLocaleString()+' token':'未报';
+  const reported=cache&&(Number.isSafeInteger(cache.hit)&&Number(cache.hit)>=0||Number.isSafeInteger(cache.miss)&&Number(cache.miss)>=0);
+  return <p className="record-caption cache-usage">{reported?'输入缓存 · 命中 '+count(cache?.hit)+' / 未命中 '+count(cache?.miss):'缓存明细未报'}</p>;
 }
