@@ -13,3 +13,6 @@ CREATE TABLE IF NOT EXISTS suppressed(source_id TEXT PRIMARY KEY,reason TEXT NOT
 CREATE TABLE IF NOT EXISTS prices(id TEXT PRIMARY KEY,item TEXT NOT NULL,brand TEXT,spec TEXT,amount_minor INTEGER NOT NULL,currency TEXT NOT NULL,date TEXT,quantity REAL,unit TEXT,channel TEXT,source_id TEXT NOT NULL REFERENCES messages(id),revision INTEGER NOT NULL,state TEXT NOT NULL,created_at TEXT NOT NULL,field_sources TEXT NOT NULL DEFAULT '{}') STRICT;
 CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL,run_id TEXT NOT NULL,filename TEXT NOT NULL,body TEXT NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS audits(id TEXT PRIMARY KEY,run_id TEXT,type TEXT NOT NULL,detail TEXT NOT NULL,created_at TEXT NOT NULL) STRICT;
+CREATE INDEX IF NOT EXISTS audits_run_type ON audits(run_id,type);
+CREATE INDEX IF NOT EXISTS runs_context_roots ON runs(conversation_id,segment) WHERE parent_run IS NULL;
+CREATE INDEX IF NOT EXISTS messages_assistant_turns ON messages(conversation_id,segment) WHERE role='assistant' AND status='complete';
