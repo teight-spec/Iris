@@ -87,7 +87,7 @@ export function recordArtifactProvenance(store, artifactId, run, {memoryRefs = [
   return record;
 }
 
-export function artifactStatus(store, artifactRow) {
+export function artifactStatus(store, artifactRow, {ignoreSuperseded=false} = {}) {
   const empty = {sourceRefs: [], memoryRefs: [], priceRefs: []};
   const status = (current, reason, dependencies = empty, tracked = true) => ({current, reason, dependencies, tracked});
   if (!artifactRow || typeof artifactRow.id !== 'string') return status(false, '产物不存在', empty, false);
@@ -126,7 +126,7 @@ export function artifactStatus(store, artifactRow) {
     if (row.revision !== ref.revision || hash(row) !== ref.recordHash) return status(false, '使用的价格版本已改变', dependencies);
     if (!Array.isArray(ref.sourceRefs) || !ref.sourceRefs.length || ref.sourceRefs.some(source => !validSource(source))) return status(false, '价格原话已改变或缺失', dependencies);
   }
-  const owningRun=store.get('SELECT id,parent_run FROM runs WHERE id=?',artifactRow.run_id);if(owningRun&&store.get('SELECT key FROM meta WHERE key=?','work_superseded:'+(owningRun.parent_run??owningRun.id)))return status(false,'任务已修订，这份是历史版本',dependencies);
+  const owningRun=store.get('SELECT id,parent_run FROM runs WHERE id=?',artifactRow.run_id);if(!ignoreSuperseded&&owningRun&&store.get('SELECT key FROM meta WHERE key=?','work_superseded:'+(owningRun.parent_run??owningRun.id)))return status(false,'任务已修订，这份是历史版本',dependencies);
   return status(true, '', dependencies);
 }
 

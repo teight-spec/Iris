@@ -1,3 +1,4 @@
+import {returnOriginForRun} from './file-delivery.mjs';
 import {requestMeter,projectRequests} from './meter.mjs';
 import {text,fail,parse,hash} from './util.mjs';
 import {decisionNoticesFor,actionTitles} from './conversation-records.mjs';
@@ -199,6 +200,12 @@ export function buildRunLedger(store,{conversationId,runId,now=new Date(),appVer
   section.push(`- 任务：${short(run.id)} · 根任务 ${short(run.root_id)}`);
   section.push(`- 状态：${states[run.state]||run.state}`);
   section.push(`- 开始：${at(run.created_at)} · 最后更新：${at(run.updated_at)}`);
+  const returnOrigin=inScope?returnOriginForRun(store,run):null;
+  if(returnOrigin?.verified){
+    section.push(`- 定稿所用交件：${cell(returnOrigin.roleName)} · ${cell(returnOrigin.filename)} · SHA-256 ${returnOrigin.sha256}`);
+  }else if(returnOrigin){
+    section.push('- 定稿所用交件的来源记录当前无法核验。');
+  }
   if(models.length)section.push(`- 使用过的模型：${models.join('、')}`);
   section.push(`- 导出于：${at(now.toISOString())}${appVersion?` · Iris ${appVersion}`:''}`);
   section.push('');

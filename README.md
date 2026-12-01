@@ -14,6 +14,8 @@ R7 introduced corrections at the original memory receipt. When an outstanding ap
 
 When an older constraint has fallen outside the input window, choose the original user message for a fresh context. Preparing the handoff keeps the draft local. After reopening, the draft can reconnect to the original recipient with explicit consent. You can review the selected words before sending. Iris checks the recipient and source again when you send. [Context handoff](docs/context-handoff.md) · [Reopening a reviewed draft](docs/reopen-and-deliver.md)
 
+In the main conversation, open an approved file returned by a role to finish the commission with that exact file. Review its full contents and recipient, then send a single drafting request. A new approval saves the final document. Its reader and task ledger identify the original file. [Role return design and release checks](docs/finish-from-role-return.md)
+
 ## Run locally
 
 With the dependencies declared in `package.json` available, run `npm run build` and then `npm start`. Connect a supported provider in Settings to use model-backed chat. Iris opens without a configured provider.
@@ -22,7 +24,7 @@ Iris connects to OpenAI-compatible Chat Completions endpoints. Settings can chec
 
 In Settings, bind each named room participant to an exact model ID listed by a service on this Mac. Sarah, Eliza, Vesper and Pip remain unavailable until bound individually. A named speaker sends to that binding, checks the model ID on its completion stream and pauses if the binding changes. A local-only room can run without an Iris cloud connection. Iris restricts its connections for these seats to loopback. The local service controls its own upstream routing. Restoring a backup requires binding the seats again.
 
-Run `npm test` for the synthetic core suite and `npm run eval` for the required plain reply, price record, interrupted stream and reopened draft journeys. For R8, run `node scripts/qa-compose.mjs dev /tmp/iris-r8-evidence` after building. To test a specific built app, replace `dev` with `package` and append the full path to the bundle. These native checks launch only an isolated fixture and a loopback provider. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
+Run `npm test` for the synthetic core suite and `npm run eval` for the required plain reply, price record, interrupted stream, reopened draft and returned role file journeys. For R8, run `node scripts/qa-compose.mjs dev /tmp/iris-r8-evidence` after building. To test a specific built app, replace `dev` with `package` and append the full path to the bundle. These native checks launch only an isolated fixture and a loopback provider. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
 
 ## Build provenance
 

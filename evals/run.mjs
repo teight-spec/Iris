@@ -10,7 +10,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 //   npm run eval -- price   only cases whose file name matches
 
 const caseDir = fileURLToPath(new URL('./cases/',import.meta.url));
-const required = ['broken-stream.mjs','plain-answer.mjs','price-record.mjs','reopen-reviewed-draft.mjs'];
+const required = ['broken-stream.mjs','plain-answer.mjs','price-record.mjs','reopen-reviewed-draft.mjs','finish-returned-file.mjs'];
 
 async function load() {
   const files = (await readdir(caseDir)).filter(file => file.endsWith('.mjs')).sort();

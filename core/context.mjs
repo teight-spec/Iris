@@ -1,3 +1,4 @@
+import {roleReturnGrant} from './role-return.mjs';
 import {parse,json,fail,hash} from './util.mjs';
 import {connectionFloor} from './connection-scope.mjs';
 import {artifactStatus} from './work-artifacts.mjs';
@@ -39,7 +40,7 @@ function artifactIndex(store,cid,run,scopeRunOnly){
 export function context(store,run,profile,{append=[],memoryRefs=[],priceRefs=[],mcp=null,scopeRunOnly=false,flashTurns=null,frozenSystem=null,reviewedMaterial=''}={}){
  const c=store.conversation(run.conversation_id);
  const roles=c.kind==='main'?store.all("SELECT id,name,purpose FROM conversations WHERE kind='role' AND id NOT LIKE 'room:%'").map(r=>({...r,purpose:r.purpose.slice(0,80),purposeIsSummary:r.purpose.length>80})):[];
- const completed=c.kind==='main'?store.all("SELECT r.id,c.name FROM runs r JOIN conversations c ON c.id=r.conversation_id JOIN runs p ON p.id=r.parent_run WHERE p.conversation_id=? AND p.epoch=? AND r.state='completed' ORDER BY r.updated_at DESC LIMIT 8",c.id,c.epoch):[];
+ const completed=c.kind==='main'?store.all("SELECT id FROM runs WHERE root_id=? AND parent_run=? AND state='completed' ORDER BY updated_at DESC LIMIT 8",run.root_id??run.id,run.id).flatMap(child=>{try{const proof=roleReturnGrant(store,child.id);return proof.parent.epoch===c.epoch&&proof.parent.segment>=connectionFloor(store,c.id)?[{id:child.id,name:proof.roleName}]:[];}catch{return [];}}):[];
  const artifacts=artifactIndex(store,c.id,run,scopeRunOnly||c.kind==='role');
  // Policy is app-owned. The configurable purpose, retrieved text and remote
  // metadata are quoted data: they can guide a task but cannot grant authority.
