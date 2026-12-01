@@ -315,7 +315,7 @@ export class Runtime{
       tool:config.tool.name,text:value.text,isError:value.isError,untrusted:true}});
     this.store.audit(r.id,'MCPReturned',{actionId,messageId,resultHash:hash(value)});
    });
-   state.append.push({role:'tool',tool_call_id:state.calls[state.index].id,content:json(value)});
+   state.append.push({role:'tool',tool_call_id:state.calls[state.index].id,content:json({...value,text:'<external_content source="mcp:'+config.tool.name+'">\n'+value.text+'\n</external_content>'})});
    state.index++;
    delete state.remote;
   }catch(error){

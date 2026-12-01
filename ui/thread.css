@@ -218,3 +218,14 @@
 @media(max-width:520px){.price-evidence-comparison{grid-template-columns:minmax(0,1fr);gap:13px}.price-evidence-comparison>div + div{border-top:1px solid var(--rule);padding-top:12px}.price-evidence-heading{gap:3px 12px}}
 
 .context-recovery{width:min(100%,740px);margin:0 auto 12px;border-left:2px solid var(--rule);padding:2px 0 2px 12px}.context-recovery p{font-size:12px;line-height:1.7;color:var(--quiet);margin:0 0 7px}.context-recovery button{font-size:12px;min-height:34px;max-width:100%;white-space:normal;text-align:left}.cache-usage{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+
+.record-ledger {display:flex;flex-direction:column;gap:6px;padding:16px 0 4px;border-top:1px solid var(--rule)}
+.record-ledger button {align-self:flex-start;display:inline-flex;align-items:center;gap:7px}
+.record-ledger small {color:#6d6478;line-height:1.6}
+
+.usage-export {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:14px;margin-top:6px;border-top:1px solid var(--rule)}
+.usage-export small {color:#6d6478;line-height:1.6}
+
+.probe-row {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-2px 0 8px}
+.probe-row button {padding:5px 11px;font-size:12px}
+.probe-row small {flex:1 1 220px;color:#6d6478;line-height:1.6}

@@ -4,3 +4,26 @@ test('room local-only and unavailable identities never silently use cloud; Iris 
 test('real bounded room turns have attribution, shared root budget and no private history or tools',async()=>{const contexts=[];const r=new Runtime(root(),{transport:async function*(_p,ctx){contexts.push(ctx);yield {type:'text',text:'合成讨论发言 '+contexts.length};yield {type:'usage',input:10,output:10};yield {type:'done'};}});try{r.profileSet(p);roles(r);const rooms=new Rooms(r),room=rooms.create({name:'API讨论',topic:'只共享这一主题',participants:['a','b'],localOnly:false,inviteIris:true,rounds:2});assert.throws(()=>rooms.start(room.id),{code:'ROOM_APPROVAL'});rooms.start(room.id,{acknowledged:true});await wait(()=>room.state==='completed');assert.equal(contexts.length,6);assert.equal(room.transcript.map(x=>x.actor).join(','),'资料员,审阅员,Iris,资料员,审阅员,Iris');assert.ok(contexts.every(c=>!JSON.stringify(c).includes('PRIVATE_')&&c.tools.length===0));assert.equal(new Set(r.store.all('SELECT root_id FROM requests').map(q=>q.root_id)).size,1);assert.equal(r.store.all("SELECT * FROM messages WHERE conversation_id='iris'").length,1);const before=r.store.all("SELECT * FROM messages WHERE conversation_id='iris'").length;rooms.publish(room.id);rooms.publish(room.id);assert.equal(r.store.all("SELECT * FROM messages WHERE conversation_id='iris'").length,before+1);assert.equal(r.snapshot('iris').conversations.some(c=>c.id.startsWith('room:')),false);}finally{await r.close();}});
 test('room pause/resume skips uncertain turn, rejects late content and restart does not replay',async()=>{let calls=0,release;const first=new Promise(r=>release=r);const directory=root(),r=new Runtime(directory,{transport:async function*(){calls++;yield {type:'text',text:'部分结果'};if(calls===1){await first;yield {type:'text',text:'LATE_FORBIDDEN'};}yield {type:'usage',input:10,output:10};yield {type:'done'};}});r.profileSet(p);roles(r);const rooms=new Rooms(r),room=rooms.create({name:'可暂停讨论',topic:'synthetic',participants:['a','b'],localOnly:false,inviteIris:false,rounds:1});rooms.start(room.id,{acknowledged:true});await wait(()=>room.transcript[0]?.body);rooms.pause(room.id);release();await wait(()=>rooms.active.size===0);assert.equal(room.cursor,1);assert.equal(room.transcript[0].body.includes('LATE_FORBIDDEN'),false);assert.equal(r.store.get('SELECT state FROM requests').state,'unknown');rooms.start(room.id,{resume:true,acknowledged:true});await wait(()=>room.state==='completed');assert.equal(calls,2);assert.equal(room.transcript[1].actor,'审阅员');await r.close();const next=new Runtime(directory,{transport:async function*(){throw Error('no automatic call');}}),restored=new Rooms(next);assert.equal(restored.items[0].state,'completed');assert.equal(restored.items[0].transcript.length,2);await next.close();});
 test('room output cannot invoke tools, exceed declared usage or overrun text cap',async()=>{for(const mode of ['tool','usage','text']){const r=new Runtime(root(),{transport:async function*(){if(mode==='tool')yield {type:'tool',name:'shell',args:{}};else if(mode==='usage')yield {type:'usage',input:9999999,output:1};else yield {type:'text',text:'x'.repeat(8001)};yield {type:'done'};}});try{r.profileSet(p);roles(r);const rooms=new Rooms(r),room=rooms.create({name:'边界',topic:'x',participants:['a'],localOnly:false,inviteIris:false,rounds:1});rooms.start(room.id,{acknowledged:true});await wait(()=>room.state==='failed');assert.equal(r.store.get('SELECT state FROM requests').state,'unknown');assert.equal(r.store.get('SELECT count(*) n FROM actions').n,0);}finally{await r.close();}}});
+
+test('a room that claims to stay local runs on a loopback connection and still refuses to fall back to cloud',async()=>{
+  let cloudCalls=0;const cloud=new Runtime(root(),{transport:async function*(){cloudCalls++;}});
+  try{
+    cloud.profileSet(p);roles(cloud);
+    const rooms=new Rooms(cloud),room=rooms.create({name:'本地讨论',topic:'合成主题',participants:['future:sarah'],localOnly:true,inviteIris:false,rounds:1});
+    assert.equal(rooms.roster().find(x=>x.id==='future:sarah').available,false);
+    assert.throws(()=>rooms.start(room.id,{acknowledged:true}),{code:'LOCAL_MODELS_UNAVAILABLE'});
+    assert.equal(cloudCalls,0);
+  }finally{await cloud.close();}
+  const seen=[];const localProfile={...p,endpoint:'http://127.0.0.1:11434/v1/chat/completions',allowLoopback:true};
+  const lan=new Runtime(root(),{transport:async function*(_profile,request){seen.push(request);yield {type:'text',text:'本机发言'};yield {type:'usage',input:10,output:10};yield {type:'done'};}});
+  try{
+    lan.profileSet(localProfile);roles(lan);
+    const rooms=new Rooms(lan),room=rooms.create({name:'本地讨论',topic:'只在本机',participants:['future:sarah'],localOnly:true,inviteIris:false,rounds:1});
+    assert.equal(rooms.roster().find(x=>x.id==='future:sarah').available,true);
+    rooms.start(room.id,{acknowledged:true});
+    await wait(()=>room.state==='completed');
+    assert.equal(seen.length,1);
+    assert.equal(seen[0].tools.length,0);
+    assert.equal(room.transcript[0].complete,true);
+  }finally{await lan.close();}
+});

@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,rmSync,readFileSync,writeFileSync,unlinkSync,existsSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawnSync} from 'node:child_process';import {Runtime} from '../core/runtime.mjs';import {Store} from '../core/store.mjs';import {profileInput,chatStream} from '../core/provider.mjs';import {context} from '../core/context.mjs';import {id,hash} from '../core/util.mjs';import {startProvider} from './provider-fixture.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,rmSync,readFileSync,writeFileSync,unlinkSync,existsSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawnSync} from 'node:child_process';import {Runtime} from '../core/runtime.mjs';import {Store} from '../core/store.mjs';import {profileInput,chatStream,probeEndpoint} from '../core/provider.mjs';import {context} from '../core/context.mjs';import {id,hash} from '../core/util.mjs';import {startProvider} from './provider-fixture.mjs';
 const p={endpoint:'https://example.invalid/v1/chat/completions',model:'fixture',inputPrice:1,outputPrice:2,contextTokens:16000,outputTokens:256};async function setup(t,transport){const dir=mkdtempSync(join(tmpdir(),'iris-next-safety-')),r=new Runtime(dir,{transport});r.profileSet(p);t.after(async()=>{await r.close();rmSync(dir,{recursive:true,force:true});});return {r,dir};}const wait=async fn=>{for(let n=0;n<400;n++){if(fn())return;await new Promise(resolve=>setTimeout(resolve,5));}throw new Error('fixture wait failed');};const send=(r,text)=>r.command({id:id(),kind:'send',payload:{conversationId:'iris',text}});const decide=(r,a,approved)=>r.command({id:id(),kind:'approve',payload:{actionId:a.id,approved,originConversationId:'iris'}});
 async function* settled(text='fixture'){yield {type:'text',text};yield {type:'usage',input:100,output:10};yield {type:'done'};}
 test('production endpoints, malformed prices and unknown profile fields fail before calls',()=>{for(const endpoint of ['http://example.com/v1','https://user:secret@example.com/x','https://127.0.0.1/x','https://localhost/x','https://example.com/x?key=secret','https://example.com/x#secret'])assert.throws(()=>profileInput({...p,endpoint}));assert.throws(()=>profileInput({...p,inputPrice:NaN}));assert.throws(()=>profileInput({...p,key:'not-allowed'}));assert.ok(profileInput({...p,inputPrice:0}).fingerprint);});
@@ -24,3 +24,57 @@ test('foreground reply completion does not mark pending child work done or block
 test('new receiver gets no previous conversation by default; selected-context continuation is explicit',async t=>{const {r}=await setup(t,settled);r.store.message('iris','user','OLD-RECIPIENT-SECRET');r.store.message('prices','user','PRICE-CHANNEL-PRIVATE');r.profileSet({...p,model:'new-receiver'});let mid=r.store.message('iris','user','new question'),rid=r.store.tx(()=>r.newRun('iris',mid)),ctx=context(r.store,r.store.get('SELECT * FROM runs WHERE id=?',rid),r.profile);assert.ok(!JSON.stringify(ctx.messages).includes('OLD-RECIPIENT-SECRET'));r.store.message('iris','user','APPROVED-CONTEXT');r.profileSet({...p,model:'third-receiver'},{continueContextFor:'iris'});mid=r.store.message('iris','user','continued question');rid=r.store.tx(()=>r.newRun('iris',mid));ctx=context(r.store,r.store.get('SELECT * FROM runs WHERE id=?',rid),r.profile);assert.ok(JSON.stringify(ctx.messages).includes('APPROVED-CONTEXT'));assert.ok(!JSON.stringify(ctx.messages).includes('PRICE-CHANNEL-PRIVATE'));});
 
 test('model cannot reach vault, recovery, app lifecycle or plugin/MCP execution through tool proposals',async t=>{for(const name of ['vault.load','recovery.activate','app.quit','mcp.call','plugin.install']){const {r}=await setup(t,async function*(){yield {type:'tool',id:'untrusted',name,args:{restoreId:'ignored'}};yield {type:'usage',input:10,output:10};});const sent=r.command({id:id(),kind:'send',payload:{conversationId:'iris',text:'合成边界检查'}});await wait(()=>['failed','completed'].includes(r.store.get('SELECT state FROM runs WHERE id=?',sent.runId).state));assert.equal(r.store.get('SELECT count(*) n FROM actions').n,0);assert.equal(r.store.get('SELECT count(*) n FROM artifacts').n,0);assert.equal(r.controllers.size,0);}});
+
+test('a local model endpoint is an explicit opt-in, stays loopback-only and is marked local',()=>{
+  const base={model:'local',inputPrice:0,outputPrice:0,contextTokens:8192,outputTokens:512};
+  for(const endpoint of ['http://127.0.0.1:11434/v1/chat/completions','https://localhost/v1/chat/completions','http://[::1]:8080/v1/chat/completions']){
+    assert.throws(()=>profileInput({...base,endpoint}),{code:'ENDPOINT_INVALID'},'loopback must not be reachable by default');
+    const profile=profileInput({...base,endpoint,allowLoopback:true});
+    assert.equal(profile.local,true);
+    assert.equal(profile.endpoint.endsWith('/v1/chat/completions')||profile.endpoint.endsWith('/8080/v1/chat/completions'),true);
+  }
+  // Opting into this Mac is not opting into the LAN.
+  for(const endpoint of ['https://10.1.2.3/v1/chat/completions','https://192.168.1.9/v1','https://model.local/v1','http://0.0.0.0:11434/v1']){
+    assert.throws(()=>profileInput({...base,endpoint,allowLoopback:true}),{code:'ENDPOINT_INVALID'});
+  }
+  assert.equal(profileInput({...base,endpoint:'https://api.example.com/v1/chat/completions'}).local,false);
+  assert.throws(()=>profileInput({...base,endpoint:'https://api.example.com/v1',allowLoopback:'yes'}),{code:'INVALID_INPUT'});
+  assert.notEqual(profileInput({...base,endpoint:'http://127.0.0.1:11434/v1',allowLoopback:true}).fingerprint,profileInput({...base,endpoint:'https://api.example.com/v1'}).fingerprint);
+});
+
+test('the endpoint check proves reachability without sending a prompt, a key or a body',async()=>{
+  const seen=[];
+  const ok=await probeEndpoint('https://api.example.com/v1/chat/completions',{fetchImpl:async(url,request)=>{seen.push({url,request});return new Response('',{status:405});}});
+  assert.equal(ok.reachable,true);
+  assert.equal(ok.status,405);
+  assert.equal(ok.local,false);
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].request.method,'OPTIONS');
+  assert.equal(seen[0].request.redirect,'error');
+  assert.equal(seen[0].request.body,undefined);
+  assert.equal(seen[0].request.headers.authorization,undefined,'a check must never carry the key');
+  assert.equal(seen[0].request.headers['content-type'],undefined,'a check must never carry a prompt');
+
+  const local=await probeEndpoint('http://127.0.0.1:11434/v1/chat/completions',{allowLoopback:true,fetchImpl:async()=>new Response('',{status:200})});
+  assert.equal(local.reachable,true);
+  assert.equal(local.local,true);
+
+  let dispatched=0;
+  await assert.rejects(()=>probeEndpoint('http://127.0.0.1:11434/v1/chat/completions',{fetchImpl:async()=>{dispatched++;return new Response('',{status:200});}}),{code:'ENDPOINT_INVALID'});
+  assert.equal(dispatched,0,'validation happens before any socket is opened');
+
+  const refused=await probeEndpoint('http://127.0.0.1:11434/v1/chat/completions',{allowLoopback:true,fetchImpl:async()=>{throw Object.assign(new TypeError('fetch failed'),{cause:{code:'ECONNREFUSED'}});}});
+  assert.equal(refused.reachable,false);
+  assert.equal(refused.code,'refused');
+  assert.match(refused.message,/没有启动/);
+
+  const dns=await probeEndpoint('https://api.example.com/v1/chat/completions',{fetchImpl:async()=>{throw Object.assign(new TypeError('fetch failed'),{cause:{code:'ENOTFOUND'}});}});
+  assert.equal(dns.code,'dns');
+
+  const timeout=await probeEndpoint('https://api.example.com/v1/chat/completions',{fetchImpl:async()=>{throw Object.assign(new Error('aborted'),{name:'AbortError'});}});
+  assert.equal(timeout.code,'timeout');
+  assert.match(timeout.message,/6 秒/);
+
+  const tls=await probeEndpoint('https://api.example.com/v1/chat/completions',{fetchImpl:async()=>{throw Object.assign(new TypeError('fetch failed'),{cause:{code:'CERT_HAS_EXPIRED'}});}});
+  assert.equal(tls.code,'tls');
+});

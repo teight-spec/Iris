@@ -5,6 +5,9 @@
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=22.22.0"
+  },
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "start": "electron electron/main.cjs",
