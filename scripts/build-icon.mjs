@@ -1,2 +1,29 @@
-import {_electron as electron} from '@playwright/test';import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs';import {join,resolve} from 'node:path';import {tmpdir} from 'node:os';import {createRequire} from 'node:module';import {execFileSync} from 'node:child_process';
-const require=createRequire(import.meta.url),data=mkdtempSync(join(tmpdir(),'iris-redesign-icon-')),folder=join(data,'Iris.iconset');mkdirSync(folder);const svg=readFileSync('assets/icon.svg','utf8');let app;try{app=await electron.launch({executablePath:require('electron'),args:[resolve('electron/main.cjs')],env:{...process.env,IRIS_NEXT_DATA_DIR:data},timeout:60000});const page=await app.firstWindow();const png=await page.evaluate(async source=>{const image=new Image();image.src='data:image/svg+xml;base64,'+btoa(source);await image.decode();const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;canvas.getContext('2d').drawImage(image,0,0);return canvas.toDataURL('image/png').split(',')[1];},svg);writeFileSync('assets/icon1024.png',Buffer.from(png,'base64'));for(const size of [16,32,128,256,512]){execFileSync('/usr/bin/sips',['-z',String(size),String(size),'assets/icon1024.png','--out',join(folder,'icon_'+size+'x'+size+'.png')],{stdio:'ignore'});execFileSync('/usr/bin/sips',['-z',String(size*2),String(size*2),'assets/icon1024.png','--out',join(folder,'icon_'+size+'x'+size+'@2x.png')],{stdio:'ignore'});}execFileSync('/usr/bin/iconutil',['-c','icns',folder,'-o',resolve('assets/Iris.icns')]);console.log('Generated original vector icon and Mac iconset; no external image assets or service.');}finally{if(app)await app.close();rmSync(data,{recursive:true,force:true});}
+import {constants,copyFileSync,existsSync,mkdtempSync,rmSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {generateIcon,shaFile} from './mac-icon.mjs';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+function run(){
+  const args=process.argv.slice(2);
+  if(args.length===2&&args[0]==='--output')return generateIcon(root,resolve(args[1]));
+  if(args.length)throw Error('Usage: node scripts/build-icon.mjs [--output /new/icon-directory]');
+  const temp=mkdtempSync(join(tmpdir(),'iris-icon-'));
+  try{
+    const output=join(temp,'generated');
+    generateIcon(root,output);
+    const names=['icon1024.png','Iris.icns'];
+    for(const name of names){
+      const target=join(root,'assets',name);
+      if(existsSync(target)&&shaFile(target)!==shaFile(join(output,name)))
+        throw Error('Existing icon preserved. Choose a fresh --output directory.');
+    }
+    for(const name of names){
+      const target=join(root,'assets',name);
+      if(!existsSync(target))copyFileSync(join(output,name),target,constants.COPYFILE_EXCL);
+    }
+    return {path:join(root,'assets','Iris.icns')};
+  }finally{rmSync(temp,{recursive:true,force:true});}
+}
+try{console.log(JSON.stringify(run()));}catch(error){console.error(error.message);process.exitCode=1;}

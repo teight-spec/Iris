@@ -28,6 +28,14 @@ In Settings, bind each named room participant to an exact model ID listed by a s
 
 Run `npm test` for the synthetic core suite and `npm run eval` for the required plain reply, price record, interrupted stream, reopened draft, returned role file and first document journeys. For R8, run `node scripts/qa-compose.mjs dev /tmp/iris-r8-evidence` after building. To test a specific built app, replace `dev` with `package` and append the full path to the bundle. These native checks launch only an isolated fixture and a loopback provider. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
 
+## Package and release checks on macOS
+
+Maintainers can build a local Apple Silicon application from a clean Git checkout with installed locked dependencies, the matching local Electron runtime and Apple Command Line Tools. Run `npm run package:mac -- --output /absolute/path/to/a-new-directory`. The command builds the renderer and renders the tracked icon in temporary storage. It creates `Iris.app` and `receipt.json` in the new directory. An existing output is preserved. The receipt identifies source and packaged file hashes, runtime, icon, notices, build number and local signature.
+
+The standard runtime must pass its signature, version and architecture checks. To reuse a previously verified local Iris runtime, supply `--runtime-kind sdk --runtime-app /absolute/path/to/Iris.app --runtime-receipt /absolute/path/to/its-receipt.json`. This mode checks the host and its embedded payload against the supplied receipt. Packaging never installs Electron. An extracted source tree without Git needs an independently reviewed product-file manifest passed with `--source-manifest`.
+
+A local ad hoc package verifies the installed code path on a test Mac. Consumer distribution still requires a properly signed and notarized deliverable, a clean installation test and a real provider acceptance run. [Mac release gates](docs/mac-release-gate.md)
+
 ## Build provenance
 
 The R8 baseline is Apple Silicon build `20261129.2`, version `1.0.0-compose.8`. Its predecessor was R7, build `20261129.1`. The archived record below describes that predecessor. [R7 build record](BUILD_PROVENANCE.md)
