@@ -22,6 +22,7 @@ import {workPreview,latestWork,revisionInput} from './work.mjs';
 import {RemoteMCP,mcpConfig,inputArguments,hasBuiltInDispatchProtocol} from './mcp.mjs';
 import {Store} from './store.mjs';import {profileInput,chatStream,verifiedProfile} from './provider.mjs';import {context,allowedTools} from './context.mjs';import {id,time,hash,json,parse,fail,object,text,integer} from './util.mjs';
 const terminal=new Set(['completed','cancelled','failed','interrupted']);const aliases={create_role:'创建角色',delegate:'交给角色',create_artifact:'保存附件',remember:'保存记忆',correct_memory:'更正记忆',forget:'忘记记忆',record_price:'记录价格',correct_price:'更正价格',delete_price:'删除价格'};
+import {createTopic,renameTopic,stageTopicFile,bindTopicFile,checkTopicFileForRun} from './topics.mjs';
 export class Runtime{
  constructor(directory,{transport=chatStream,fixture=false,onChange=()=>{},key=()=>undefined,mcpClient=null}={}){this.store=new Store(directory);this.transport=transport;this.fixture=fixture;this.onChange=onChange;this.getKey=key;this.flashTurns=new FlashTurns();this.controllers=new Map();this.continuations=new Map();this.driving=new Set();this.tasks=new Map();this.mcpClient=mcpClient??new RemoteMCP({fixture});this.mcp=null;const savedMcp=this.store.get("SELECT value FROM meta WHERE key='mcp_config'");if(savedMcp){try{const saved=parse(savedMcp.value);if(saved)this.mcp=mcpConfig({endpoint:saved.endpoint,tool:saved.tool},{fixture});}catch{this.mcp=null;}}this.profile=null;const p=this.store.get("SELECT value FROM meta WHERE key='profile'");if(p)this.profile=parse(p.value);}
  changed(){this.onChange();}
@@ -49,13 +50,13 @@ export class Runtime{
  applyConnectionSegments(profile,continueContextFor,{requireHandoffRefresh=false}={}){
    const continued=continueContextFor!==null?this.store.conversation(continueContextFor):null;
    let refreshed=null;
-   if(continued && ['main','price'].includes(continued.kind) && this.profile?.fingerprint===profile.fingerprint)
+   if(continued && ['main','price','topic'].includes(continued.kind) && this.profile?.fingerprint===profile.fingerprint)
      refreshed=refreshPendingReceiverEpoch(this.store,continued.id,profile,{fixture:this.fixture});
    if(requireHandoffRefresh&&!refreshed?.refreshed)fail('HANDOFF_RECONNECT_CHANGED','所选原话已改变，连接未恢复');
    this.store.run("INSERT INTO meta VALUES('profile',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",json(profile));
    this.store.run('UPDATE conversations SET epoch=epoch+1,segment=segment+CASE WHEN id=? THEN 0 ELSE 1 END',continueContextFor??'');
    startConnectionSegments(this.store,continueContextFor);
-   if(this.profile)for(const c of this.store.all("SELECT id FROM conversations WHERE kind IN('main','price')"))
+   if(this.profile)for(const c of this.store.all("SELECT id FROM conversations c WHERE kind IN('main','price') OR (kind='topic' AND EXISTS(SELECT 1 FROM messages WHERE conversation_id=c.id))"))
      this.store.message(c.id,'system',c.id===continueContextFor?'已按你的确认继续此会话的上下文。':'连接已更换，开始新上下文；旧聊天未自动发送。');
    this.store.bump();
    return refreshed;
@@ -92,6 +93,7 @@ export class Runtime{
    return preview;
  }
  buildContext(run,profile,options={}){
+   checkTopicFileForRun(this.store,run);
    if(firstRetryMeta(this.store,run.id))return firstRetryContext(this.store,run,profile,{fixture:this.fixture,connected:!!this.connected});
    if(returnFinishMeta(this.store,run.id))return returnFinishContext(this.store,run,profile,{fixture:this.fixture,connected:!!this.connected});
    const fixture={fixture:this.fixture};
@@ -115,7 +117,11 @@ export class Runtime{
    return handoffPreview(this.store,conversationId,this.profile,{query,fixture:this.fixture});
  }
  guard(runId){const r=this.store.get('SELECT * FROM runs WHERE id=?',runId);if(!r||terminal.has(r.state)||this.store.conversation(r.conversation_id).epoch!==r.epoch)fail('RUN_STOPPED','本次工作已停止或上下文已改变');return r;}
- command(e){object(e,['id','kind','payload']);const cid=text(e.id,100),p=e.payload,prior=this.store.get('SELECT id FROM commands WHERE id=?',cid);let next=null;const result=this.store.command(cid,{kind:e.kind,payload:p},()=>{switch(e.kind){case 'draft.move':{
+ command(e){object(e,['id','kind','payload']);const cid=text(e.id,100),p=e.payload,prior=this.store.get('SELECT id FROM commands WHERE id=?',cid);let next=null;const result=this.store.command(cid,{kind:e.kind,payload:p},()=>{switch(e.kind){
+ case 'topic.create':return createTopic(this.store,p);
+ case 'topic.rename':return renameTopic(this.store,p);
+ case 'topic.stageFile':return stageTopicFile(this.store,p);
+ case 'draft.move':{
    if(this.store.get('SELECT 1 FROM meta WHERE key IN(?,?)','context_handoff_pending:'+p.from,'context_handoff_pending:'+p.to))
      fail('HANDOFF_DRAFT_SCOPE','所选原话属于原会话。请先移除引用，再移动草稿。');
    return moveDraft(this.store,p);
@@ -132,6 +138,8 @@ export class Runtime{
  const source=staged?original.body:p.text,checked=text(source),body=staged?source:checked,attachment=checkedAttachment(staged?original.attachment:p.attachment);
  const mid=this.store.message(c.id,'user',body,{attachment}),rid=this.newRun(c.id,mid);
  const proposed=this.store.get('SELECT * FROM runs WHERE id=?',rid);
+ if(staged||(attachment&&original?.attachment?.filename===attachment.filename&&original.attachment.text===attachment.text))
+   bindTopicFile(this.store,proposed,attachment);
  // Claim and preflight are in the same command transaction as consuming the draft.
  // A delayed send from a stale window must never pick up a newly selected quote.
  claimHandoff(this.store,proposed,this.connected?this.profile:null,{expectedSelection:staged?p.expectedSelection:undefined,fixture:this.fixture});
@@ -255,7 +263,7 @@ export class Runtime{
    const selection=carrying?stageHandoff(this.store,c.id,this.profile,{
      expectedEpoch:p.expectedEpoch,receiver:p.receiver,items:p.items
    },{fixture:this.fixture}):null;
-   if(!carrying && ['main','price'].includes(c.kind))clearPendingHandoff(this.store,c.id);
+   if(!carrying && ['main','price','topic'].includes(c.kind))clearPendingHandoff(this.store,c.id);
    const ids=active.flatMap(r=>this.stopRows(r.id,'用户开始新上下文，旧工作停止'));
    this.store.run('UPDATE conversations SET segment=segment+1,epoch=epoch+1 WHERE id=?',c.id);
    this.store.message(c.id,'system',selection?'已开始新上下文。所选 '+selection.count+' 条原话待你发送。':
@@ -386,7 +394,7 @@ export class Runtime{
  }}
  catch(e){if(!this.store.closed){this.store.tx(()=>{this.store.run("UPDATE actions SET state='remote_not_sent' WHERE run_id=? AND state IN('approved_remote','remote_preparing')",runId);this.store.run("UPDATE actions SET state='remote_unknown' WHERE run_id=? AND state='remote_claimed'",runId);if(currentRequest)this.store.run("UPDATE requests SET state=CASE WHEN state='reserved' THEN 'not_sent' ELSE 'unknown' END WHERE id=? AND state IN('reserved','claimed')",currentRequest);const r=this.store.get('SELECT * FROM runs WHERE id=?',runId);if(r&&!terminal.has(r.state))this.store.run("UPDATE runs SET state='failed',reason=?,updated_at=? WHERE id=?",this.safeError(e),time(),runId);if(assistantId)this.store.run("UPDATE messages SET body=?,status='partial' WHERE id=? AND status='streaming'",assistantText,assistantId);this.store.audit(runId,'RunFailed',{code:e.code??'INTERNAL_ERROR'});
  const physical=this.store.all('SELECT id,state FROM requests WHERE run_id=? LIMIT 2',runId);
- if(r?.conversation_id==='iris'&&r.root_id===r.id&&!r.parent_run&&r.step===1&&!r.tool_count&&
+ if(r&&['main','topic'].includes(this.store.conversation(r.conversation_id).kind)&&r.root_id===r.id&&!r.parent_run&&r.step===1&&!r.tool_count&&
     !this.store.get('SELECT 1 FROM meta WHERE key IN (?,?)','work_revision:'+r.id,'run_inputs:'+r.id)&&physical.length===1&&physical[0].state==='unknown'&&assistantText===''&&!this.store.get('SELECT 1 FROM actions WHERE run_id=? LIMIT 1',runId)&&!this.store.get('SELECT 1 FROM runs WHERE parent_run=? LIMIT 1',runId)){
   const original=this.store.get('SELECT * FROM messages WHERE id=?',r.source_message);
   if(original?.role==='user'&&original.status==='complete'&&!parse(original.memory_refs).length&&!parse(original.price_refs).length&&
@@ -461,6 +469,7 @@ export class Runtime{
    try {
      const run=this.store.get('SELECT * FROM runs WHERE id=?',action.run_id);
      if(!run)return false;
+     checkTopicFileForRun(this.store,run);
      handoffMaterial(this.store,run,this.profile,{fixture:this.fixture});
      const args=typeof action.args==='string' ? parse(action.args) : action.args;
      return live.review.signature===action.signature && hash({type:action.type,args})===action.signature;
@@ -579,7 +588,7 @@ export class Runtime{
      }
    }
    const cache=reportedCache(this.store,last);
-   const handoff=['main','price'].includes(conversation.kind)?
+   const handoff=['main','price','topic'].includes(conversation.kind)?
      handoffPending(this.store,cid,this.profile,{fixture:this.fixture,connected:!!this.connected}):null;
    return {conversationId:cid,conversationName:conversation.name,preview,handoff,
      ...(isDeepSeekFlash(this.profile,{fixture:this.fixture})?{protocol:'deepseek-flash'}:{}),

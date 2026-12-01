@@ -8,7 +8,7 @@ export function listConversationArtifacts(store, payload) {
   const conversationId = text(payload.conversationId, 100);
   const query = text(payload.query ?? '', 100, true);
   const owner = store.conversation(conversationId);
-  if (!['main', 'price', 'role'].includes(owner.kind)) fail('ARTIFACT_SCOPE', '请选择聊天中的会话。');
+  if (!['main', 'price', 'role', 'topic'].includes(owner.kind)) fail('ARTIFACT_SCOPE', '请选择聊天中的会话。');
 
   const args = [conversationId];
   let before = '';

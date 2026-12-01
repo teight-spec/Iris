@@ -29,7 +29,7 @@ export function firstFailureHint(store,runId){
 function original(store,cid,runId,{successor=null,historical=false}={}){
  const run=store.get('SELECT * FROM runs WHERE id=? AND conversation_id=?',runId,cid);
  const c=store.get('SELECT * FROM conversations WHERE id=?',cid);
- if(!run||c?.kind!=='main'||run.parent_run!==null||run.root_id!==run.id||run.state!=='failed'||run.step!==1||run.tool_count!==0||meta(store,'work_revision:'+run.id)||(meta(store,'work_superseded:'+run.id)?.newRunId??null)!==successor)reject();
+ if(!run||!['main','topic'].includes(c?.kind)||run.parent_run!==null||run.root_id!==run.id||run.state!=='failed'||run.step!==1||run.tool_count!==0||meta(store,'work_revision:'+run.id)||(meta(store,'work_superseded:'+run.id)?.newRunId??null)!==successor)reject();
  const source=store.get('SELECT * FROM messages WHERE id=? AND conversation_id=?',run.source_message,cid);
  if(!source||source.role!=='user'||source.status!=='complete'||source.segment!==run.segment||!historical&&store.get('SELECT 1 FROM suppressed WHERE source_id=?',source.id))reject();
  const attachment=source.attachment?parse(source.attachment):null;

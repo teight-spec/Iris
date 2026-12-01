@@ -1,0 +1,14 @@
+.conversation-lists{min-height:0;flex:1 1 auto;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.sidebar .conversation-lists nav{flex:none;overflow:visible}
+.sidebar .topic-section .nav-label{padding-top:10px;margin-bottom:4px}
+.sidebar .nav-label .new-topic{min-height:32px;width:auto;display:inline-flex;gap:3px;align-items:center;padding:3px 5px;color:inherit;font-size:12px}
+.sidebar .topic-link{display:flex;align-items:center;gap:9px;width:100%;padding:7px 12px;text-align:start;min-height:36px}
+.topic-link>svg{flex:none}.topic-link>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.topic-link>small{font-size:11px;color:inherit;flex:none;font-weight:500}
+.topic-editor{width:min(360px,calc(100vw - 32px))}
+.topic-editor form{display:grid;gap:14px}.topic-editor label{display:grid;gap:7px}
+.page-identity.topic-heading{min-width:0;flex:1;gap:6px}.topic-heading h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.topic-heading .icon{flex:none;width:32px;height:32px}
+.topic-empty{max-width:100%;overflow-wrap:anywhere}
+.artifact-toolbar:has(.topic-share){flex-wrap:wrap}
+@media(max-width:640px){.topic-heading>span{display:none}.topic-heading .icon{width:28px}.topic-editor footer button{min-height:40px}}

@@ -13,10 +13,10 @@ export class Dictation{
      arm.profileHash!==this.runtime.profile?.fingerprint)return false;
   try{
    const owner=this.runtime.store.conversation(arm.cid);
-   return ['main','price'].includes(owner.kind)&&owner.epoch===arm.epoch&&owner.segment===arm.segment;
+   return ['main','price','topic'].includes(owner.kind)&&owner.epoch===arm.epoch&&owner.segment===arm.segment;
   }catch{return false;}
  }
- arm(cid){for(const [token,arm]of this.arms)if(!this.currentArm(arm))this.arms.delete(token);const c=this.runtime.store.conversation(text(cid,100));if(!['main','price'].includes(c.kind))fail('OBSERVE_ONLY','请在可输入的会话听写');if(this.arms.size>=4)fail('DICTATION_BUSY','请先关闭其他听写');const token=id();this.arms.set(token,{cid,expires:Date.now()+120000,profileHash:this.runtime.profile?.fingerprint,epoch:c.epoch,segment:c.segment,connected:!!this.runtime.connected});return {token,maxSeconds:30,maxBytes};}
+ arm(cid){for(const [token,arm]of this.arms)if(!this.currentArm(arm))this.arms.delete(token);const c=this.runtime.store.conversation(text(cid,100));if(!['main','price','topic'].includes(c.kind))fail('OBSERVE_ONLY','请在可输入的会话听写');if(this.arms.size>=4)fail('DICTATION_BUSY','请先关闭其他听写');const token=id();this.arms.set(token,{cid,expires:Date.now()+120000,profileHash:this.runtime.profile?.fingerprint,epoch:c.epoch,segment:c.segment,connected:!!this.runtime.connected});return {token,maxSeconds:30,maxBytes};}
  canCapture(){return [...this.arms.values()].some(arm=>this.currentArm(arm));}
  cancel(token){this.arms.delete(token);this.active.get(token)?.abort();return {cancelled:true,mayHaveBeenSent:this.active.has(token)};}
  async transcribe(p){object(p,['token','conversationId','base64','mime','consent']);const arm=this.arms.get(p.token);

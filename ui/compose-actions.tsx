@@ -3,10 +3,10 @@ import {Dialog,Icon} from './components';
 import type {TextFile} from './draft-book';
 
 export const writeName=(cid:string)=>cid==='prices'?'价格记录':'Iris 主会话';
-export function FileSlip({file,preview,remove,disabled}:{file:TextFile;preview:()=>void;remove:()=>void;disabled:boolean}){
+export function FileSlip({file,origin,preview,remove,disabled}:{file:TextFile;origin?:string;preview:()=>void;remove:()=>void;disabled:boolean}){
   const lines=file.text.split(/\r\n|\r|\n/).length;
   return <div className="file-slip"><button className="file-preview" type="button" onClick={preview} aria-label={'查看草稿附件 '+file.filename}>
-    <span className="paper-corner"><Icon name="file" size={17}/></span><span><strong>{file.filename}</strong><small>文本副本 · {lines} 行</small></span></button>
+    <span className="paper-corner"><Icon name="file" size={17}/></span><span><strong>{file.filename}</strong><small>{origin?'来自 '+origin:'文本副本'} · {lines} 行</small></span></button>
     <button type="button" className="icon" disabled={disabled} aria-label="移除附件" onClick={remove}><Icon name="close" size={14}/></button></div>;
 }
 export function DraftDifference({label,body,attachment}:{label:string;body:string;attachment:TextFile|null}){

@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import type {TopicSummary} from './topics';
 import {Dialog,Icon} from './components';
 import {EDITORIAL_THEMES,type EditorialTheme} from './theme';
 
@@ -8,7 +9,8 @@ const destinations:readonly [Destination,string,string,string][]=[
   ['rooms','讨论房间','room 协作','room'],['files','当前会话的成果','files 任务 文件','file'],
   ['usage','用量与上下文','usage 预算','clock'],['settings','连接与设置','settings 模型 MCP','settings'],
 ];
-export function CommandPalette({theme,showFiles,close,navigate,chooseTheme}:{
+export function CommandPalette({theme,showFiles,close,navigate,chooseTheme,topics,goTopic,addTopic}:{
+  topics:readonly TopicSummary[];goTopic:(id:string)=>void;addTopic:()=>void;
   theme:EditorialTheme;showFiles:boolean; close:()=>void;navigate:(destination:Destination)=>void;chooseTheme:(theme:EditorialTheme)=>void;
 }) {
   const [query,setQuery]=useState(''),[index,setIndex]=useState(0);
@@ -16,6 +18,8 @@ export function CommandPalette({theme,showFiles,close,navigate,chooseTheme}:{
   useEffect(()=>{input.current?.focus();},[]);
   const commands=[
     ...destinations.filter(([key])=>key!=='files'||showFiles).map(([key,title,keywords,icon])=>({key,title,keywords,icon,run:()=>navigate(key)})),
+    {key:'new-topic',title:'新建对话',keywords:'主题 新聊天 new chat',icon:'plus',run:addTopic},
+    ...topics.map(t=>({key:t.id,title:t.name,keywords:'我的对话',icon:'chat',run:()=>goTopic(t.id)})),
     ...EDITORIAL_THEMES.map(value=>({key:value.id,title:'外观 · '+value.name,keywords:'theme 主题 '+value.id,icon:'layers',run:()=>chooseTheme(value.id)})),
   ];
   const needle=query.trim().toLocaleLowerCase(),filtered=commands.filter(c=>(c.title+' '+c.keywords).toLocaleLowerCase().includes(needle));

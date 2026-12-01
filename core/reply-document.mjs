@@ -20,7 +20,7 @@ function filename(value){
 }
 function snapshot(store,{conversationId,messageId},{historical=false}={}){
  const cid=text(conversationId,100),mid=text(messageId,100),owner=store.conversation(cid);
- if(!owner||owner.kind!=='main')fail('REPLY_DOCUMENT_SCOPE','只能保存 Iris 主会话的完整文字回复');
+ if(!owner||!['main','topic'].includes(owner.kind))fail('REPLY_DOCUMENT_SCOPE','请在原对话保存 Iris 的完整文字回复');
  const message=store.get('SELECT * FROM messages WHERE id=? AND conversation_id=?',mid,cid);
  const run=message?.run_id?store.get('SELECT * FROM runs WHERE id=? AND conversation_id=?',message.run_id,cid):null;
  if(!message||message.role!=='assistant'||message.status!=='complete'||message.attachment||

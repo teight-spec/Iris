@@ -1,6 +1,6 @@
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('main','role','price')),purpose TEXT NOT NULL,avatar INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 1,epoch INTEGER NOT NULL DEFAULT 0,segment INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('main','role','price','topic')),purpose TEXT NOT NULL,avatar INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 1,epoch INTEGER NOT NULL DEFAULT 0,segment INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES conversations(id),role TEXT NOT NULL,body TEXT NOT NULL,run_id TEXT,status TEXT NOT NULL,segment INTEGER NOT NULL,memory_refs TEXT NOT NULL DEFAULT '[]',price_refs TEXT NOT NULL DEFAULT '[]',attachment TEXT,created_at TEXT NOT NULL,request_id TEXT,actor_name TEXT) STRICT;
 CREATE INDEX IF NOT EXISTS messages_session ON messages(conversation_id,created_at);
 CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,root_id TEXT NOT NULL,conversation_id TEXT NOT NULL REFERENCES conversations(id),source_message TEXT NOT NULL REFERENCES messages(id),parent_run TEXT,state TEXT NOT NULL,epoch INTEGER NOT NULL,segment INTEGER NOT NULL,step INTEGER NOT NULL DEFAULT 0,tool_count INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL) STRICT;
@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS prices(id TEXT PRIMARY KEY,item TEXT NOT NULL,brand T
 CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL,run_id TEXT NOT NULL,filename TEXT NOT NULL,body TEXT NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS audits(id TEXT PRIMARY KEY,run_id TEXT,type TEXT NOT NULL,detail TEXT NOT NULL,created_at TEXT NOT NULL) STRICT;
 CREATE INDEX IF NOT EXISTS audits_run_type ON audits(run_id,type);
+CREATE INDEX IF NOT EXISTS runs_conversation_recent ON runs(conversation_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS runs_context_roots ON runs(conversation_id,segment) WHERE parent_run IS NULL;
 CREATE INDEX IF NOT EXISTS messages_assistant_turns ON messages(conversation_id,segment) WHERE role='assistant' AND status='complete';
 CREATE INDEX IF NOT EXISTS requests_work_root ON requests(root_id);

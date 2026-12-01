@@ -25,7 +25,7 @@ const atomic=(store,fn)=>store.db?.isTransaction?fn():store.tx(fn);
 function ownerFor(store,cid) {
  if(typeof cid!=='string'||!cid||cid.length>100)invalid('SCOPE');
  const owner=store.get('SELECT * FROM conversations WHERE id=?',cid);
- if(!owner||!['main','price'].includes(owner.kind))invalid('SCOPE');
+ if(!owner||!['main','price','topic'].includes(owner.kind))invalid('SCOPE');
  return owner;
 }
 
