@@ -6,7 +6,7 @@ R8 keeps an unsent request and its selected text file together on this Mac. A dr
 
 In the price conversation, record a purchase with one-time approval, then ask about a product or shop. Open the lookup reply’s evidence to see the prices supplied to that request. Earlier replies show subsequent corrections and hide withdrawn receipt details. [Price-recall design and acceptance criteria](docs/price-recall.md)
 
-While reading earlier messages, you can review current approvals without losing your place. Interrupted task records distinguish confirmed usage, uncertain requests, and actions stopped before dispatch.
+While reading earlier messages, you can review current approvals without losing your place. On revision, Iris shows which actions returned, which were stopped before dispatch, and which still have an unknown result. New approval cannot silently repeat an unresolved remote action. [Recovery behavior and verification](docs/harness-recovery.md)
 
 R7 introduced corrections at the original memory receipt. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
 

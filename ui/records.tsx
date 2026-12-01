@@ -7,7 +7,7 @@ const when = (value?:string) => value ? new Date(value).toLocaleString('zh-CN',{
 const timeOnly = (value:string) => new Date(value).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
 const states: Record<string,string> = {current:'当前记录',updated:'已有更正',withdrawn:'已撤回，仍可查',unknown:'版本待核实'};
 const operations: Record<string,string> = {pending:'等待确认', approved:'已执行', denied:'已拒绝',
-  revoked:'授权失效 · 未执行', approved_remote:'已批准 · 等待发送', remote_not_sent:'已批准 · 未发送',
+  revoked:'授权失效 · 未执行', approved_remote:'已批准 · 等待发送', remote_preparing:'正在连接 · 工具调用尚未发出', remote_not_sent:'已批准 · 未发送',
   remote_claimed:'已发起 · 等待回执', remote_unknown:'结果未知'};
 const requests: Record<string,string> = {claimed:'等待回执',reserved:'已预留',not_sent:'未发送',unknown:'用量未知'};
 

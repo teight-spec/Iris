@@ -49,14 +49,16 @@ export class FlashTurns {
     this.#bytes+=bytes;
   }
 
-  context({store,run,owner,profile,system,tools,append,scopeRunOnly,validMemory,validPrice}) {
+  context({store,run,owner,profile,system,tools,append,scopeRunOnly,validMemory,validPrice,reviewedMaterial=''}) {
     const source=run.source_message && store.get('SELECT rowid AS position,* FROM messages WHERE id=? AND conversation_id=? AND segment=? AND role=?',
       run.source_message,owner.id,owner.segment,'user');
     if (run.source_message && !source) missing();
     const valid=(memories,prices)=>memories.every(validMemory) && prices.every(validPrice);
     const sourceM=source ? parse(source.memory_refs) : [], sourceP=source ? parse(source.price_refs) : [];
     if (!valid(sourceM,sourceP) || source && store.get('SELECT 1 FROM suppressed WHERE source_id=?',source.id)) missing();
-    const current=source ? [visibleInput(source),...append] : [...append];
+    const input=source?visibleInput(source):null;
+    if(input && reviewedMaterial)input.content+=reviewedMaterial;
+    const current=input?[input,...append]:[...append];
     const header={role:'system',content:system};
     const ceiling=profile.contextTokens-profile.outputTokens-256;
     let messages=[header,...current];

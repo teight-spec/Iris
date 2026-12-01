@@ -16,3 +16,9 @@ CREATE TABLE IF NOT EXISTS audits(id TEXT PRIMARY KEY,run_id TEXT,type TEXT NOT 
 CREATE INDEX IF NOT EXISTS audits_run_type ON audits(run_id,type);
 CREATE INDEX IF NOT EXISTS runs_context_roots ON runs(conversation_id,segment) WHERE parent_run IS NULL;
 CREATE INDEX IF NOT EXISTS messages_assistant_turns ON messages(conversation_id,segment) WHERE role='assistant' AND status='complete';
+CREATE INDEX IF NOT EXISTS requests_work_root ON requests(root_id);
+CREATE INDEX IF NOT EXISTS runs_work_root ON runs(root_id);
+CREATE INDEX IF NOT EXISTS actions_work_run ON actions(run_id,type);
+CREATE INDEX IF NOT EXISTS artifacts_work_run ON artifacts(run_id);
+CREATE INDEX IF NOT EXISTS messages_work_run ON messages(run_id,role,status);
+CREATE INDEX IF NOT EXISTS audits_mcp_attempt ON audits(type) WHERE type='MCPAttemptClaimed';

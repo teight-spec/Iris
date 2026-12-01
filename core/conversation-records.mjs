@@ -134,7 +134,7 @@ export function decisionNoticesFor({state, reason, actions = [], requests = []})
   if (hasRequest('unknown') || hasRequest('claimed')) {
     notes.push({key:'usageUnknown', text:'有模型请求的用量待核实，可能已经计费。'});
   }
-  if (hasAction('remote_not_sent') || hasAction('approved_remote')) {
+  if (hasAction('remote_not_sent') || hasAction('approved_remote') || hasAction('remote_preparing')) {
     notes.push({key:'approvedNotSent', text:'有一项远程工具调用已获批准，发送前已停止。'});
   }
   if (hasAction('revoked')) {

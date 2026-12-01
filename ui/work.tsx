@@ -18,7 +18,10 @@ export type WorkSummary = {
   stagedRevision?:{changes:string;savedAt:string};
 };
 type MemoryPreview = {id: string; body?: string; revision?: number; previousRevision?: number; state: string; sourceId?: string};
+type RecoveryReceipt={id:string;tool:string;state:'returned'|'error'|'unknown'|'not_sent'|'denied'|'unverified';host?:string;text?:string};
+type RecoveryReview={complete:boolean;revoked:number;saved:number;settled:number;unknown:number;heldMicroYuan:number;notSent:number;remote:RecoveryReceipt[];omitted:number};
 type RevisionPreview = {
+  recovery?:RecoveryReview;
   originalAttachment?: {filename:string;text:string}|null;
   sourceIntegrity?:boolean;
   active?:boolean;
@@ -116,6 +119,8 @@ function RevisionReview({work, close, submitted, submissionIds,configure}: {
 }) {
   const [preview, setPreview] = useState<RevisionPreview | null>(null);
   const [changes, setChanges] = useState('');
+  const [receiptIds,setReceiptIds]=useState<string[]>([]);
+  const submitLock=useRef(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -123,7 +128,7 @@ function RevisionReview({work, close, submitted, submissionIds,configure}: {
   const input = useRef<HTMLTextAreaElement>(null),edited=useRef(false);
   const load = async () => {
     const seq = ++sequence.current;
-    setLoading(true); setError(''); setPreview(null);
+    setLoading(true); setError(''); setPreview(null);setReceiptIds([]);
     try {
       const next = await api<RevisionPreview>('work.preview', {runId: work.runId});
       if (mounted.current && seq === sequence.current) {
@@ -146,18 +151,21 @@ function RevisionReview({work, close, submitted, submissionIds,configure}: {
   }, [work.runId]);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!preview || loading || submitting || !changes.trim()) {input.current?.focus(); return;}
-    const payload = {runId: work.runId, changes: changes.trim(), previewFingerprint: preview.fingerprint};
+    if (!preview || loading || submitting || submitLock.current || !changes.trim()) {input.current?.focus(); return;}
+    const eligible=new Set((preview.recovery?.remote??[]).filter(r=>['returned','error'].includes(r.state)&&typeof r.text==='string').map(r=>r.id));
+    const selected=[...new Set(receiptIds)].filter(id=>eligible.has(id)).sort();
+    const payload = {runId: work.runId, changes: changes.trim(), previewFingerprint: preview.fingerprint,...(preview.executionReady&&selected.length?{receiptIds:selected}:{})};
     const signature = JSON.stringify(payload);
     let commandId = submissionIds.get(signature);
     if (!commandId) {commandId = crypto.randomUUID(); submissionIds.set(signature, commandId);}
-    setSubmitting(true); setError('');
+    submitLock.current=true;setSubmitting(true); setError('');
     try {
       await command(preview.executionReady?'work.revise':'work.stage', payload, (preview.executionReady?'execute:':'stage:')+commandId);
       if (mounted.current) submitted(!preview.executionReady);
     } catch (e) {
-      if (mounted.current){setError((e as Error).message || '尚未确认新的执行版本；修正内容仍保留。');if((e as any).code==='CONNECTION_REQUIRED')setPreview(current=>current?{...current,executionReady:false}:current);}
+      if (mounted.current){setReceiptIds([]);setError((e as Error).message || '尚未确认新的执行版本；修正内容仍保留。');if((e as any).code==='CONNECTION_REQUIRED')setPreview(current=>current?{...current,executionReady:false}:current);}
     } finally {
+      submitLock.current=false;
       if (mounted.current) setSubmitting(false);
     }
   };
@@ -176,6 +184,7 @@ function RevisionReview({work, close, submitted, submissionIds,configure}: {
       {loading && <p role="status" className="work-preview-status">正在核对最新资料…</p>}
       {preview?.executionReady&&preview.connection&&<p className="revision-target">本次接收模型 <strong>{preview.connection.model}</strong><span>{preview.connection.host}</span></p>}{preview?.executionReady===false&&<p className="local-revision">模型未连接。可以先保存修订；保存和设置连接都不会启动模型请求。</p>}{preview?.draft&&preview.draft.sourceFingerprint!==preview.fingerprint&&<p className="work-review-reason">保存后资料或连接已变化，请核对本次范围。</p>}{preview && <div className="work-review-evidence">
         {preview.unconfirmedRemote ? <p className="uncertain-effect">上次远程调用可能已执行，也可能已计费。请先核对远端记录，再决定是否开始新版本。</p> : preview.reason && <p className="work-review-reason">{preview.reason}</p>}
+        {preview.recovery&&<RecoveryCheck recovery={preview.recovery} selected={receiptIds} disabled={submitting||!preview.executionReady} toggle={id=>setReceiptIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):ids.length<3?[...ids,id]:ids)}/>}
         {!!visibleMemories.length && <ul className="work-memory-list" aria-label="这次可用的记忆">
           {visibleMemories.map(memory => {
             const disposition = memoryDisposition(memory);
@@ -203,3 +212,21 @@ function RevisionReview({work, close, submitted, submissionIds,configure}: {
 }
 
 export function ActiveWorkRevision({work,close,onChanged,onConfigure}:{work:WorkSummary;close:()=>void;onChanged:()=>void|Promise<void>;onConfigure?:()=>void}){const ids=useRef(new Map<string,string>());return <RevisionReview work={work} submissionIds={ids.current} configure={onConfigure} close={close} submitted={()=>{close();void onChanged();}}/>;}
+
+function RecoveryCheck({recovery:r,selected,disabled,toggle}:{recovery:RecoveryReview;selected:string[];disabled:boolean;toggle:(id:string)=>void}) {
+  const labels:Record<RecoveryReceipt['state'],string>={returned:'已返回',error:'返回错误',unknown:'结果未知',not_sent:'确认未发送',denied:'已拒绝',unverified:'待核实'};
+  return <section className="work-recovery" aria-label="恢复核对"><h3>恢复核对</h3>
+    <p className="work-recovery-counts">已撤销批准 {r.revoked} 项 · 已存成果 {r.saved} 份 · 确认未发送 {r.notSent} 次</p>
+    <p className="work-recovery-counts">模型请求：已报用量 {r.settled} 次 · 待核实 {r.unknown} 次 · 保守占额 ¥{(r.heldMicroYuan/1000000).toFixed(4)}</p>
+    <p className="work-recovery-note">已返回和结果未知的旧工具调用都不会重发。本次最多可附上三份回执原文。</p>
+    {(!r.complete||r.omitted>0)&&<p className="work-recovery-note">恢复记录未完整展示{r.omitted>0?' · 另有 '+r.omitted+' 项未展示':''}。</p>}
+    {!!r.remote.length&&<ul className="work-recovery-receipts">{r.remote.map((receipt,index)=>{
+      const selectable=['returned','error'].includes(receipt.state)&&typeof receipt.text==='string';
+      return <li key={receipt.id+':'+index}><div className="work-recovery-receipt-heading"><strong>{receipt.tool}</strong><span>{labels[receipt.state]}</span></div>
+        {receipt.host&&<small>{receipt.host}</small>}
+        {typeof receipt.text==='string'&&<details><summary>查看历史回执原文</summary><pre>{receipt.text}</pre></details>}
+        {selectable?<label className="work-receipt-choice"><input type="checkbox" checked={selected.includes(receipt.id)} disabled={disabled||(!selected.includes(receipt.id)&&selected.length>=3)} onChange={()=>toggle(receipt.id)}/>将此原文带入本次任务</label>:<p className="work-recovery-note">{receipt.state==='unknown'?'没有可核验回执，请先核对远端记录。':'此记录不能作为本次回执原文使用。'}</p>}
+      </li>;
+    })}</ul>}
+  </section>;
+}
