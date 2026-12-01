@@ -1,19 +1,19 @@
-import {CONNECTION_PRESETS,FLASH_REFERENCE,isOfficialFlash} from './connection-presets';
+import {CONNECTION_PRESETS,FLASH_REFERENCE,isOfficialFlash,type CorrectionField} from './connection-presets';
 import './connection-form.css';
 import {MonthlyUsageRows} from './usage-view';
 import {LocalBindings} from './local-bindings';
 import {DictationSettings} from './dictation';
 import React,{useEffect,useState,useRef} from 'react';import {api,Row} from './api';import {Dialog,ErrorText,Icon} from './components';
-export function Settings({tab='连接',close,changed,conversationId='iris',onConnected,returnToReview=false}:{tab?:string;close:()=>void;changed:()=>void;conversationId?:string;onConnected?:()=>void;returnToReview?:boolean}){
+export function Settings({tab='连接',close,changed,conversationId='iris',onConnected,returnToReview=false,correction=null}:{tab?:string;close:()=>void;changed:()=>void;conversationId?:string;onConnected?:()=>void;returnToReview?:boolean;correction?:CorrectionField|null}){
  const tabs=['连接','工具 MCP','用量','数据','能力'];
  const [active,setActive]=useState(tab),[narrow,setNarrow]=useState(()=>window.matchMedia('(max-width:760px)').matches);
  const pane=useRef<HTMLElement>(null),buttons=useRef<Array<HTMLButtonElement|null>>([]),index=tabs.indexOf(active);
  useEffect(()=>{const media=window.matchMedia('(max-width:760px)'),update=()=>setNarrow(media.matches);media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
  useEffect(()=>{if(pane.current)pane.current.scrollTop=0;},[active]);
  const move=(event:React.KeyboardEvent,i:number)=>{let next=i;if(['ArrowRight','ArrowDown'].includes(event.key))next=(i+1)%tabs.length;else if(['ArrowLeft','ArrowUp'].includes(event.key))next=(i+tabs.length-1)%tabs.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=tabs.length-1;else return;event.preventDefault();setActive(tabs[next]);buttons.current[next]?.focus();};
- return <Dialog title="设置" close={close} wide className="settings-dialog"><div className="settings"><nav role="tablist" aria-label="设置分类" aria-orientation={narrow?'horizontal':'vertical'}>{tabs.map((x,i)=><button key={x} ref={element=>{buttons.current[i]=element;}} role="tab" id={'settings-tab-'+i} aria-selected={active===x} aria-controls={'settings-panel-'+i} tabIndex={active===x?0:-1} onKeyDown={e=>move(e,i)} onClick={()=>setActive(x)}>{x}</button>)}</nav><section ref={pane} className="settings-content" role="tabpanel" id={'settings-panel-'+index} aria-labelledby={'settings-tab-'+index} tabIndex={0}>{active==='连接'?<Connection changed={changed} cid={conversationId} onConnected={onConnected} returnToReview={returnToReview}/>:active==='工具 MCP'?<Mcp/>:active==='用量'?<Usage/>:active==='数据'?<Data changed={changed}/>:<Capabilities/>}</section></div></Dialog>
+ return <Dialog title="设置" close={close} wide className="settings-dialog"><div className="settings"><nav role="tablist" aria-label="设置分类" aria-orientation={narrow?'horizontal':'vertical'}>{tabs.map((x,i)=><button key={x} ref={element=>{buttons.current[i]=element;}} role="tab" id={'settings-tab-'+i} aria-selected={active===x} aria-controls={'settings-panel-'+i} tabIndex={active===x?0:-1} onKeyDown={e=>move(e,i)} onClick={()=>setActive(x)}>{x}</button>)}</nav><section ref={pane} className="settings-content" role="tabpanel" id={'settings-panel-'+index} aria-labelledby={'settings-tab-'+index} tabIndex={0}>{active==='连接'?<Connection changed={changed} cid={conversationId} correction={correction} onConnected={onConnected} returnToReview={returnToReview}/>:active==='工具 MCP'?<Mcp/>:active==='用量'?<Usage/>:active==='数据'?<Data changed={changed}/>:<Capabilities/>}</section></div></Dialog>
 }
-function Connection({changed,cid,onConnected,returnToReview}:{changed:()=>void;cid:string;onConnected?:()=>void;returnToReview:boolean}) {
+function Connection({changed,cid,onConnected,returnToReview,correction}:{changed:()=>void;cid:string;onConnected?:()=>void;returnToReview:boolean;correction:CorrectionField|null}) {
  const [current,setCurrent]=useState<Row|null>(null),[saved,setSaved]=useState(false);
  const [service,setService]=useState(''),[endpoint,setEndpoint]=useState('https://api.openai.com/v1/chat/completions');
  const [model,setModel]=useState(''),[key,setKey]=useState('');
@@ -47,6 +47,16 @@ function Connection({changed,cid,onConnected,returnToReview}:{changed:()=>void;c
    void api('vault.status').then(r=>{if(active)setSaved(r.saved);}).catch(()=>{});
    return()=>{active=false;};
  },[]);
+ const correctionFocused=useRef(false);
+ useEffect(()=>{
+   if(!current?.configured||!service||!correction||correctionFocused.current)return;
+   const field=document.getElementById('iris-connection-'+correction) as HTMLInputElement|null;
+   if(!field||field.disabled)return;
+   const details=field.closest('details');
+   if(details)details.open=true;
+   field.focus();
+   correctionFocused.current=true;
+ },[current?.configured,service,correction]);
  const resetReceiver=()=>{edited.current=true;cancelProbe();setProbe(null);setConsent(false);setContinue(false);setUseSaved(false);setPersist(false);setKey('');setNotice('');};
  const removePresetPrices=()=>{
    if(origins.current.input==='preset'){setInput('');origins.current.input='empty';}
@@ -88,15 +98,15 @@ function Connection({changed,cid,onConnected,returnToReview}:{changed:()=>void;c
      {official&&<div className="connection-target"><strong>deepseek-flash</strong><span>{endpoint}</span></div>}
      <details className="connection-address" open={!official}>
        <summary>地址与模型</summary>
-       <label>API 地址<input type="url" required disabled={busy} value={endpoint} onChange={e=>{resetReceiver();removePresetPrices();setEndpoint(e.target.value);setService('custom');}}/></label>
-       <label>模型 ID<input required disabled={busy} value={model} maxLength={150} onChange={e=>{resetReceiver();removePresetPrices();setModel(e.target.value);}}/></label>
+       <label>API 地址<input id="iris-connection-address" type="url" required disabled={busy} value={endpoint} onChange={e=>{resetReceiver();removePresetPrices();setEndpoint(e.target.value);setService('custom');}}/></label>
+       <label>模型 ID<input id="iris-connection-model" required disabled={busy} value={model} maxLength={150} onChange={e=>{resetReceiver();removePresetPrices();setModel(e.target.value);}}/></label>
        <label className="check"><input type="checkbox" disabled={busy} checked={allowLocal} onChange={e=>{resetReceiver();setAllowLocal(e.target.checked);}}/>允许回环地址的本机服务（其是否转云端需自行核实）</label>
        <div className="probe-row"><button type="button" disabled={busy||probing||!endpoint} onClick={()=>void check()}>检查地址</button>
          {probing&&<button type="button" onClick={cancelProbe}>取消检查</button>}
          {probe&&<small role="status">{probe.status?'地址响应 HTTP '+probe.status+' · '+(probe.message??'尚未验证模型 ID 或工具能力。'):probe.message}</small>}
        </div>
      </details>
-     <label>API key<input type="password" autoComplete="off" required={official&&!useSaved} disabled={busy||useSaved} value={key} onChange={e=>{edited.current=true;setKey(e.target.value);}}/></label>
+     <label>API key<input id="iris-connection-key" type="password" autoComplete="off" required={official&&!useSaved} disabled={busy||useSaved} value={key} onChange={e=>{edited.current=true;setKey(e.target.value);}}/></label>
      <div className="two">
        <label>输入估算单价 <small>¥ / 百万 token</small><input type="number" required min="0" max="10000" step="any" disabled={busy} value={input} onChange={e=>{edited.current=true;setInput(e.target.value);origins.current.input=e.target.value?'user':'empty';setConsent(false);}}/></label>
        <label>输出估算单价 <small>¥ / 百万 token</small><input type="number" required min="0" max="10000" step="any" disabled={busy} value={output} onChange={e=>{edited.current=true;setOutput(e.target.value);origins.current.output=e.target.value?'user':'empty';setConsent(false);}}/></label>

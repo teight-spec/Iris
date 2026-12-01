@@ -20,6 +20,7 @@ CREATE INDEX IF NOT EXISTS requests_work_root ON requests(root_id);
 CREATE INDEX IF NOT EXISTS runs_work_root ON runs(root_id);
 CREATE INDEX IF NOT EXISTS actions_work_run ON actions(run_id,type);
 CREATE INDEX IF NOT EXISTS artifacts_work_run ON artifacts(run_id);
+CREATE INDEX IF NOT EXISTS artifacts_conversation_filename ON artifacts(conversation_id,created_at DESC,id DESC,filename);
 CREATE INDEX IF NOT EXISTS messages_work_run ON messages(run_id,role,status);
 CREATE INDEX IF NOT EXISTS audits_mcp_attempt ON audits(type) WHERE type='MCPAttemptClaimed';
 CREATE INDEX IF NOT EXISTS runs_source_owner ON runs(source_message,conversation_id);

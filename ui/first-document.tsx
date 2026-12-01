@@ -1,4 +1,5 @@
 import {Markdown} from './markdown';
+import type {CorrectionField} from './connection-presets';
 import React, {useEffect, useRef, useState} from 'react';
 import {api, command, Row} from './api';
 import {Dialog, ErrorText} from './components';
@@ -15,7 +16,10 @@ type RetryPreview = RetryWork & {
   canSend: boolean;
   reason?: string;
   maxRequests: 1;
-  failure: {code: string; category: string; heldUpperCost: number; unknownCost: boolean} | null;
+  failure: {code: string; category: string; heldUpperCost: number; unknownCost: boolean;
+    guide?: {title: string; detail: string; status: number | null; field: CorrectionField | null} | null;
+    attempted?: {model: string; endpoint: string} | null;
+  } | null;
 };
 type DocumentPreview = {
   messageId: string;
@@ -38,10 +42,11 @@ function Original({source}: {source: OriginalInput}) {
   </section>;
 }
 
-export function FirstRetryReview({work, onConnect, suspended, close, retried}: {
+export function FirstRetryReview({work, onConnect, suspended, connectionReviewed, close, retried}: {
   work: RetryWork;
-  onConnect: () => void;
+  onConnect: (field: CorrectionField | null) => void;
   suspended: boolean;
+  connectionReviewed: boolean;
   close: () => void;
   retried: (result: Row) => void | Promise<void>;
 }) {
@@ -94,8 +99,17 @@ export function FirstRetryReview({work, onConnect, suspended, close, retried}: {
     } finally {lock.current = false;if (live.current) setBusy(false);}
   };
 
+  const attempted=display?.failure?.attempted;
+  const current=preview?.receiver;
+  const sameReceiver=!!attempted && attempted.model===current?.model && attempted.endpoint===current.endpoint;
+  const repairFirst=!!preview?.failure?.guide?.field && !connectionReviewed && (!attempted || sameReceiver || !current);
   if (suspended) return null;
   return <Dialog title="取回这次输入" close={close} busy={busy} className="first-document-review">
+    {display?.failure?.guide && <section className="failure-diagnosis" aria-label="上次请求">
+      <h3>{display.failure.guide.title}{display.failure.guide.status && <small>HTTP {display.failure.guide.status}</small>}</h3>
+      <p>{display.failure.guide.detail}</p>
+      {attempted && !sameReceiver && <div className="attempted-receiver"><strong>上次接收模型 · {attempted.model}</strong><span>{attempted.endpoint}</span></div>}
+    </section>}
     {display?.source && <Original source={display.source}/>}
     {display?.failure && <p className="first-review-note">上次请求费用未确认，保守占额 {usageMoney(display.failure.heldUpperCost)}，不是实际账单。</p>}
     <section className="first-receiver" aria-label="本次接收模型"><h3>本次接收模型</h3>
@@ -109,8 +123,8 @@ export function FirstRetryReview({work, onConnect, suspended, close, retried}: {
     <footer>
       <button type="button" disabled={busy} onClick={close}>取消</button>
       {error && <button type="button" disabled={busy || loading} onClick={() => setRevision(v => v + 1)}>重新核对</button>}
-      <button type="button" disabled={busy || loading} onClick={onConnect}>修正连接</button>
-      <button type="button" className="primary" disabled={busy || loading || !preview?.canSend || !preview.source || !preview.fingerprint} onClick={() => void send()}>{busy ? '正在提交…' : '用原文重试'}</button>
+      <button type="button" className={repairFirst?'primary':undefined} disabled={busy || loading} onClick={() => onConnect(preview?.failure?.guide?.field ?? null)}>修正连接</button>
+      <button type="button" className={repairFirst?undefined:'primary'} disabled={busy || loading || !preview?.canSend || !preview.source || !preview.fingerprint} onClick={() => void send()}>{busy ? '正在提交…' : '用原文重试'}</button>
     </footer>
   </Dialog>;
 }

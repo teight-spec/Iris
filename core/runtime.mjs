@@ -444,7 +444,14 @@ export class Runtime{
  fail('TOOL_UNSUPPORTED','工具没有实现');}
  invalidate(scopes,except){const stopped=[];for(const cid of scopes){this.flashTurns.clear(cid);for(const other of this.store.all("SELECT id FROM runs WHERE conversation_id=? AND id<>? AND state NOT IN('completed','cancelled','failed','interrupted')",cid,except))stopped.push(...this.stopRows(other.id,'来源已更正或删除，旧工作停止'));this.store.run("UPDATE actions SET state='revoked' WHERE conversation_id=? AND run_id<>? AND state='pending'",cid,except);}return stopped;}
  priceReceipt(r,value){this.store.message(r.conversation_id,'system','价格记录已提交',{runId:r.id,attachment:{type:'price_receipt',record:value,quantityKnown:value.quantity!==null,sourceId:value.source_id}});}
- artifact(aid){const a=this.store.get('SELECT * FROM artifacts WHERE id=?',text(aid,100));if(!a||hash(a.body)!==a.sha256)fail('ARTIFACT_CHANGED','附件不可核验');return {...a,...artifactStatus(this.store,a)};}
+ artifact(aid,conversationId){
+  const id=text(aid,100);
+  const a=conversationId===undefined
+    ? this.store.get('SELECT * FROM artifacts WHERE id=?',id)
+    : this.store.get('SELECT * FROM artifacts WHERE id=? AND conversation_id=?',id,text(conversationId,100));
+  if(!a||hash(a.body)!==a.sha256)fail('ARTIFACT_CHANGED','附件不可核验');
+  return {...a,...artifactStatus(this.store,a)};
+ }
  mcpSet(raw){const config=raw===null?null:mcpConfig(raw,{fixture:this.fixture});for(const r of this.store.all("SELECT id FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted')"))this.stop(r.id,'远程工具配置已改变，旧工作停止');this.store.tx(()=>{this.store.run("INSERT INTO meta VALUES('mcp_config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",json(config));this.store.bump();});this.flashTurns.clear();this.mcp=config;this.changed();return {configured:!!config,config};}
  async executeRemote(r,state){
   const {actionId,args}=state.remote,config=this.mcp;

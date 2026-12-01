@@ -6,7 +6,7 @@ test('recovery rejects unbounded synthesis records and malformed app-owned depen
 test('older schema-3 backups without optional indexes remain admissible and are left untouched',async t=>{
  const {r,root}=fixture(t),db=r.store.db;
  for(const name of ['audits_run_type','runs_context_roots','messages_assistant_turns','requests_work_root',
-   'runs_work_root','actions_work_run','artifacts_work_run','messages_work_run','audits_mcp_attempt']){
+   'runs_work_root','actions_work_run','artifacts_work_run','messages_work_run','audits_mcp_attempt','artifacts_conversation_filename']){
    db.exec('DROP INDEX '+name);
  }
  const file=join(root,'iris.sqlite');

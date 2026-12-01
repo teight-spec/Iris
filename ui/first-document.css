@@ -7,6 +7,11 @@
   scrollbar-gutter: stable;
 }
 .first-document-review h3 {font-size: 13px;}
+.failure-diagnosis {margin: 0 0 18px; padding: 0 0 14px; border-bottom: 1px solid var(--rule);}
+.failure-diagnosis h3 {display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 3px 0;}
+.failure-diagnosis h3 small {font: 11px ui-monospace, monospace; color: var(--quiet);}
+.failure-diagnosis p, .attempted-receiver {font-size: 12px; line-height: 1.65; overflow-wrap: anywhere;}
+.attempted-receiver {display: flex; flex-direction: column; color: var(--quiet);}
 .first-original, .first-document-body, .first-receiver {
   border-bottom: 1px solid var(--rule);
   padding-bottom: 12px;

@@ -4,6 +4,8 @@ Iris is a chat-first desktop assistant. A conversation can lead to a task, a sco
 
 A first client meeting can go from a text attachment to a locally saved document in one successful model request. Settings offers an explicit DeepSeek connection preset with editable dated CNY estimates. If a first request fails before any reply or tool work, Iris can show the exact input, selected attachment, outstanding cost estimate and recipient for a single text-only retry. A completed plain reply can be saved under a reviewed filename without another provider call. The saved file links back to its source on this Mac. [Design and acceptance journeys](docs/first-use-document.md)
 
+When a first request fails, Iris distinguishes a rejected key from a missing model or endpoint. Connection review leads to the relevant field and keeps resending a separate decision. The results panel also searches saved filenames across the current conversation, including older pages, while offline. [First connection and next-day acceptance](docs/next-day-document.md)
+
 R8 keeps an unsent request and its selected text file together on this Mac. A draft can move between Iris and the price conversation when the destination is empty. Reopening returns to the last writing conversation. If an input exceeds the connection’s context or budget, the draft stays editable. Saving a connection returns to the draft for explicit sending.
 
 In the price conversation, record a purchase with one-time approval, then ask about a product or shop. Open the lookup reply’s evidence to see the prices supplied to that request. Earlier replies show subsequent corrections and hide withdrawn receipt details. [Price-recall design and acceptance criteria](docs/price-recall.md)

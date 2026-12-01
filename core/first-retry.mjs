@@ -4,6 +4,20 @@ import {verifiedProfile} from './provider.mjs';
 const reject=()=>fail('FIRST_RETRY_INVALID','此次失败的原文或请求记录无法完整核对，未重发');
 const meta=(store,key)=>{const row=store.get('SELECT value FROM meta WHERE key=?',key);return row?parse(row.value):null;};
 export const firstRetrySourceHash=source=>hash({body:source.body,attachment:source.attachment?parse(source.attachment):null});
+// Only locally recorded transport codes become guidance. Server-supplied text is never presented here.
+export function firstFailureGuide(code) {
+ if (code==='AUTH_FAILED') return {title:'服务未接受本次密钥',status:401,field:'key',
+  detail:'请核对这个服务的 API key，再决定是否用原文重试。'};
+ if (code==='PROVIDER_HTTP_404') return {title:'服务未找到模型或接口',status:404,field:'model',
+  detail:'请核对模型 ID 和 API 地址，两项都可能引起这个响应。'};
+ if (code==='RATE_LIMITED') return {title:'服务暂时限制请求',status:429,field:null,
+  detail:'等服务恢复后，可以回来核对原输入并手动重试。'};
+ if (code==='PROVIDER_NETWORK') return {title:'未能连接服务',status:null,field:'address',
+  detail:'请核对接收地址和服务是否可达。'};
+ if (/^PROVIDER_HTTP_5\d\d$/.test(code)) return {title:'服务暂时无法处理请求',status:Number(code.slice(-3)),field:null,
+  detail:'保留这次输入，稍后可手动重试。'};
+ return null;
+}
 export function firstFailureHint(store,runId){
  const rows=store.all("SELECT detail FROM audits WHERE run_id=? AND type='FirstRequestFailed' LIMIT 2",runId);
  if(rows.length!==1)return null;
@@ -40,7 +54,14 @@ export function firstRetryPreview(store,{conversationId,runId},profile,{fixture=
  const failure={code:value.failure.code,category:value.failure.category,requestState:value.q.state,unknownCost:true,heldUpperCost:value.q.upper_cost};
  const fingerprint=hash({conversationId,runId,sourceHash:firstRetrySourceHash(value.source),requestId:value.q.id,failure,receiver:receiver?.fingerprint??null,epoch:c.epoch,segment:c.segment});
  const canSend=!!receiver&&connected&&!store.get("SELECT 1 FROM runs WHERE conversation_id=? AND state NOT IN('failed','completed','cancelled','interrupted') LIMIT 1",conversationId);
- return {conversationId,runId,source,receiver:receiver?{model:receiver.model,endpoint:receiver.endpoint}:null,fingerprint,canSend,reason:canSend?'':'先连接并核对当前接收方，且结束当前会话的其他工作；没有自动重发',failure,maxRequests:1};
+ let attempted=null;
+ try {
+  const saved=parse(value.q.profile_snapshot),checked=verifiedProfile(saved,{fixture});
+  if(checked&&saved.fingerprint===value.q.profile_hash)attempted={model:checked.model,endpoint:checked.endpoint};
+ } catch { /* Older request snapshots can lack a verifiable receiver. */ }
+ return {conversationId,runId,source,receiver:receiver?{model:receiver.model,endpoint:receiver.endpoint}:null,
+  fingerprint,canSend,reason:canSend?'':'先连接并核对当前接收方，且结束当前会话的其他工作；没有自动重发',
+  failure:{...failure,guide:firstFailureGuide(failure.code),attempted},maxRequests:1};
 }
 export function firstRetryMeta(store,runId,{historical=false}={}){
  const record=meta(store,'first_retry:'+runId),revision=meta(store,'work_revision:'+runId);

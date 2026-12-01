@@ -1,0 +1,23 @@
+.inspector {max-inline-size: 100vw; box-sizing: border-box;}
+.file-library {min-width: 0;}
+.file-search {display: block; margin-bottom: 8px;}
+.file-search input {
+  width: 100%; min-width: 0; min-height: 36px;
+  padding: 6px 10px; box-sizing: border-box;
+  border: 1px solid var(--rule); border-radius: 7px;
+  color: var(--ink); background: #fff; font: inherit; font-size: 13px;
+}
+.file-library .result-row {width: 100%; text-align: left;}
+.file-library .result-row span {min-width: 0; flex: 1; overflow-wrap: anywhere;}
+.file-library .result-row svg {flex-shrink: 0;}
+.file-empty {display: block; color: var(--quiet); font-size: 12px; padding: 8px 2px;}
+.file-paging {display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 7px 0;}
+.file-paging span {font-size: 12px; color: var(--quiet);}
+.file-paging button {font-size: 12px; min-height: 32px; padding: 4px 8px;}
+.top-actions .file-toggle {display: inline-flex; align-items: center; gap: 5px; min-height: 32px; font-size: 12px; padding: 4px 8px;}
+@media (max-width: 390px) {
+  .top-actions .file-toggle {padding: 4px 6px;}
+}
+@media (max-width: 310px) {
+  .top-actions .file-toggle span {display: none;}
+}

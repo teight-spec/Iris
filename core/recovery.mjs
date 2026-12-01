@@ -21,7 +21,7 @@ function layout(db){return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite
 // Older schema-3 snapshots can lack app-owned acceleration indexes. The backup is
 // opened read-only. Each index present must still match our exact trusted definition.
 const optionalIndexes=new Set(['runs_source_owner','audits_run_type','runs_context_roots','messages_assistant_turns',
- 'requests_work_root','runs_work_root','actions_work_run','artifacts_work_run','messages_work_run','audits_mcp_attempt']);
+ 'requests_work_root','runs_work_root','actions_work_run','artifacts_work_run','messages_work_run','audits_mcp_attempt','artifacts_conversation_filename']);
 function supportedLayout(db,expected){
  const actual=layout(db),names=new Set(actual.map(row=>row.name));
  const required=layout(expected).filter(row=>row.type!=='index'||!optionalIndexes.has(row.name)||names.has(row.name));

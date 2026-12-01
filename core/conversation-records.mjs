@@ -1,5 +1,5 @@
 import {connectionFloor} from './connection-scope.mjs';
-import {firstFailureHint} from './first-retry.mjs';
+import {firstFailureHint, firstFailureGuide} from './first-retry.mjs';
 import {requestMeter} from './meter.mjs';
 import {verifiedProfile} from './provider.mjs';
 import {fail, hash, parse, text} from './util.mjs';
@@ -214,7 +214,7 @@ export function presentMessages(store, rows) {
     if(rows[0]?.conversation_id==='iris' && outcome.state==='failed' &&
        !store.get('SELECT 1 FROM meta WHERE key=?','work_superseded:'+outcome.id)){
       const failure=firstFailureHint(store,outcome.id);
-      if(failure)outcome.firstFailure={category:failure.category};
+      if(failure)outcome.firstFailure={category:failure.category,guide:firstFailureGuide(failure.code)};
     }
   }
   const attachments = rows.map(row => unpack(row.attachment));

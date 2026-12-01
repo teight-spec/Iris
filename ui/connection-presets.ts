@@ -1,3 +1,5 @@
+export type CorrectionField = 'key' | 'model' | 'address';
+
 export const FLASH_REFERENCE = {
   endpoint: 'https://api.deepseek.com/v1/chat/completions',
   model: 'deepseek-flash',

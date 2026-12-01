@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Runtime} from '../core/runtime.mjs';
 import {id} from '../core/util.mjs';
-import {firstFailureHint} from '../core/first-retry.mjs';
+import {firstFailureHint, firstFailureGuide} from '../core/first-retry.mjs';
 import {revisionBudgetUsage} from '../core/revision-budget.mjs';
 import {reviewReplyDocument} from '../core/reply-document.mjs';
 import {inspectDatabase} from '../core/recovery.mjs';
@@ -45,6 +45,23 @@ test('explicit retry preserves exact input, limits context/tools, shares unknown
  assert.equal(f.calls(),2);assert.equal(s.get('SELECT count(*) n FROM artifacts').n,1);
  assert.throws(()=>f.r.validateTool('remember',{body:'不得越权'},s.get('SELECT * FROM runs WHERE id=?',output.runId)),{code:'FIRST_RETRY_TOOL_DENIED'});
  assert.doesNotThrow(()=>inspectDatabase(join(f.dir,'iris.sqlite')));
+});
+
+test('first failure guidance uses recorded response codes and keeps the original receiver after reconfiguration',async t=>{
+ const f=setup(t,normal),runId=await failure(f),payload={conversationId:'iris',runId};
+ f.r.profileSet({...profile,model:'corrected-synthetic'});
+ const preview=f.r.reviewFirstRetry(payload);
+ assert.equal(preview.failure.guide.status,401);
+ assert.equal(preview.failure.guide.field,'key');
+ assert.deepEqual(preview.failure.attempted,{model:profile.model,endpoint:profile.endpoint});
+ assert.equal(preview.receiver.model,'corrected-synthetic');
+ for(const [code,status,field] of [['PROVIDER_HTTP_404',404,'model'],['RATE_LIMITED',429,null],['PROVIDER_NETWORK',null,'address'],['PROVIDER_HTTP_503',503,null]]){
+  const guide=firstFailureGuide(code);
+  assert.equal(guide.status,status);
+  assert.equal(guide.field,field);
+ }
+ assert.equal(firstFailureGuide('arbitrary remote body'),null);
+ assert.equal(f.calls(),1);
 });
 
 test('receiver changes invalidate preview; disconnect/reopen do not send; local input stays available',async t=>{
