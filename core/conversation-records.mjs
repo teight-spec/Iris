@@ -1,4 +1,5 @@
 import {fail, hash, parse, text} from './util.mjs';
+import {resolvePriceEvidence} from './price-evidence.mjs';
 
 const version = value => Number.isSafeInteger(value) && value > 0 ? value : null;
 const unpack = raw => { try { return JSON.parse(raw); } catch { return null; } };
@@ -84,13 +85,18 @@ export function messageRecord(store, {conversationId,messageId}) {
     WHERE q.id=? AND r.id=? AND r.conversation_id=?`, row.request_id, row.run_id, owner);
   const record = {kind:'reply', at:row.created_at, actor:row.actor_name || null, model:requestProfile(request),
     status:row.status, usage:request?.state === 'settled' ? {input:request.input_tokens,output:request.output_tokens} : null,
-    contextRecorded:false, facts:[], restrictedCount:0, omitted:0};
+    contextRecorded:false, facts:[], restrictedCount:0, omitted:0, priceContext:store.conversation(owner).kind === 'price'};
+  if (record.priceContext) record.priceLookups=null;
   const origin=store.get('SELECT m.body,m.attachment FROM runs r JOIN messages m ON m.id=r.source_message AND m.conversation_id=r.conversation_id WHERE r.id=? AND r.conversation_id=?',row.run_id,owner);
   if(origin){const a=unpack(origin.attachment);const goal=(a?.type==='work_revision'?a.changes:a?.type==='delegated_task'?a.task:null)??origin.body;record.input=typeof goal==='string'?goal.slice(0,2000):null;record.inputTruncated=typeof goal==='string'&&goal.length>2000;}
   if (!request) return record;
   const event = store.get(`SELECT detail FROM audits WHERE run_id=? AND type='ContextAssembled'
     AND json_valid(detail) AND json_extract(detail,'$.requestId')=? LIMIT 1`, row.run_id, request.id);
-  const refs = unpack(event?.detail)?.memoryRefs;
+  const detail = unpack(event?.detail);
+  if (record.priceContext && record.model && detail?.profileFingerprint === request.profile_hash) {
+    record.priceLookups=resolvePriceEvidence(store,detail.priceLookupEvidence,row);
+  }
+  const refs = detail?.memoryRefs;
   if (!Array.isArray(refs)) return record;
   record.contextRecorded=true;
   const seen = new Set();
@@ -168,14 +174,27 @@ export function presentMessages(store, rows) {
       AND source_message IN(SELECT value FROM json_each(?)) ORDER BY rowid`,rows[0].conversation_id,JSON.stringify(sources));
     for(const run of withDecisionNotices(store,runs)) outcomes.set(run.source_message,run);
   }
-  return rows.map(row => {
-    const attachment = unpack(row.attachment);
+  const attachments = rows.map(row => unpack(row.attachment));
+  const receiptIds = attachments.filter(a=>a?.type==='price_receipt' && typeof a.record?.id==='string').map(a=>a.record.id);
+  const ledger = receiptIds.length ? store.all('SELECT id,state,revision FROM prices WHERE id IN (SELECT value FROM json_each(?))',
+    JSON.stringify(receiptIds)) : [];
+  const priceVersions = new Map(ledger.map(price=>[price.id,price]));
+  return rows.map((row,index) => {
+    const attachment = attachments[index];
     const item = {...row, memory_refs:unpack(row.memory_refs)??[], price_refs:unpack(row.price_refs)??[],
       attachment, provider:unpack(row.profile_snapshot), outcome:outcomes.get(row.id)};
     if (row.role === 'system' && attachment?.type === 'memory') {
       const record=memoryRecord(store,row,attachment);
       item.memoryState=record.state;
       item.recordedRevision=record.recorded?.revision ?? null;
+    }
+    if (row.role === 'system' && attachment?.type === 'price_receipt') {
+      const committed = attachment.record;
+      const latest = priceVersions.get(committed?.id);
+      item.priceState = latest?.state === 'deleted' ? 'withdrawn' :
+        latest?.state !== 'active' || !version(committed?.revision) ? 'unknown' :
+        latest.revision === committed.revision ? 'current' : latest.revision > committed.revision ? 'updated' : 'unknown';
+      if (item.priceState === 'withdrawn' || item.priceState === 'unknown') item.attachment = {type:'price_receipt'};
     }
     return item;
   });

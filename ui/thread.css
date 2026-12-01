@@ -196,3 +196,23 @@
 .work-review-original { border-bottom-color: var(--rule); }
 .work-dropped-note { border-top-color: var(--rule); }
 .work-memory-list li { border-left-color: var(--rule); }
+
+/* Reply evidence: observed historical prices remain a flat, readable record. */
+.price-lookup-evidence .price-lookup-observation + .price-lookup-observation{border-top:1px solid var(--rule);padding-top:16px;margin-top:16px}
+.price-lookup-evidence h4{font-size:12px;font-weight:550;color:var(--quiet);margin:0 0 10px}
+.price-evidence-list{list-style:none;padding:0;margin:0}
+.price-evidence-item{padding:12px 0;min-width:0}
+.price-evidence-item + .price-evidence-item{border-top:1px solid var(--rule)}
+.price-evidence-status{font-size:11px;color:var(--quiet);line-height:1.7;margin:0 0 7px}
+.price-evidence-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;min-width:0}
+.price-evidence-heading strong{font-size:14px;font-weight:550;line-height:1.7;color:var(--ink);overflow-wrap:anywhere}
+.price-evidence-amount{font-size:14px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.price-evidence-shop{font-size:12px;line-height:1.8;color:var(--ink);margin:4px 0 0;overflow-wrap:anywhere}
+.price-evidence-description,.price-evidence-unavailable{font-size:12px;line-height:1.8;color:var(--quiet);margin:3px 0 0;overflow-wrap:anywhere}
+.price-evidence-comparison{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:17px 22px}
+.price-evidence-comparison>div{min-width:0}
+.price-lookup-evidence .price-evidence-comparison h5{font-size:11px;font-weight:550;color:var(--quiet);margin:0 0 5px}
+.price-evidence-comparison .price-evidence-heading{display:block}
+.price-evidence-comparison .price-evidence-amount{display:block;margin-top:3px}
+.price-evidence-coverage{border-top:1px solid var(--rule);padding-top:10px;margin:8px 0 0;font-size:12px;color:var(--quiet);line-height:1.8;overflow-wrap:anywhere}
+@media(max-width:520px){.price-evidence-comparison{grid-template-columns:minmax(0,1fr);gap:13px}.price-evidence-comparison>div + div{border-top:1px solid var(--rule);padding-top:12px}.price-evidence-heading{gap:3px 12px}}
