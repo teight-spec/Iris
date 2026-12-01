@@ -1,0 +1,10 @@
+.connection-form .connection-target{margin:12px 0;padding:9px 0;line-height:1.8;overflow-wrap:anywhere;}
+.connection-target strong{display:block;font-size:13px;}
+.connection-target span{display:block;font-size:12px;color:var(--quiet);}
+.connection-form .connection-address{margin:12px 0;font-size:12px;}
+.connection-form summary{min-height:32px;line-height:1.8;cursor:pointer;}
+.connection-form .connection-price-note{font-size:11px;line-height:1.8;color:var(--quiet);margin:9px 0;}
+.connection-submit{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:17px 0 20px;}
+.connection-submit>small{font-size:11px;color:var(--quiet);}
+.connection-options,.connection-extras{border-top:1px solid var(--rule);padding-top:11px;margin-top:15px;font-size:12px;}
+@media(max-width:520px){.connection-form .two{grid-template-columns:1fr 1fr;gap:10px;}.connection-submit .primary{min-height:40px;}.connection-form input,.connection-form select{min-width:0;}}

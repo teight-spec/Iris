@@ -1,5 +1,6 @@
 import {artifactTask} from './work.mjs';
 import {resolveRoleReturn} from './role-return.mjs';
+import {replyDocumentOrigin} from './reply-document.mjs';
 import {returnFinishMeta} from './return-finish.mjs';
 
 // Local readers can inspect an immutable file even if its historical task link is damaged.
@@ -35,6 +36,8 @@ export function reviewLocalArtifact(store,artifact) {
       if(!artifact.tracked || event?.approved!==true || event.artifactId!==artifact.id)origin={verified:false};
     } catch { origin={verified:false}; }
   }
-  return {...artifact,task,returnedFile,returnOrigin:origin?.verified?origin:null,
+  let replyOrigin=null,replyOriginUnavailable=false;
+  try { replyOrigin=replyDocumentOrigin(store,artifact); } catch { replyOriginUnavailable=true; }
+  return {...artifact,task,returnedFile,replyOrigin,replyOriginUnavailable,returnOrigin:origin?.verified?origin:null,
     returnOriginUnavailable:origin?.verified===false};
 }

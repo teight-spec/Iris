@@ -1,3 +1,5 @@
+import {connectionFloor} from './connection-scope.mjs';
+import {firstFailureHint} from './first-retry.mjs';
 import {requestMeter} from './meter.mjs';
 import {verifiedProfile} from './provider.mjs';
 import {fail, hash, parse, text} from './util.mjs';
@@ -191,6 +193,30 @@ export function presentMessages(store, rows) {
       AND source_message IN(SELECT value FROM json_each(?)) ORDER BY rowid`,rows[0].conversation_id,JSON.stringify(sources));
     for(const run of withDecisionNotices(store,runs)) outcomes.set(run.source_message,run);
   }
+  const plainReplies=rows.filter(row=>row.conversation_id==='iris' && row.role==='assistant' &&
+    row.status==='complete' && row.body && !row.attachment).map(row=>row.id);
+  // The page projection is only a hint. Preview and save verify the immutable completion receipt.
+  const documentIds=new Map(plainReplies.length?store.all(`SELECT m.id,a.id AS saved FROM json_each(?) page
+    JOIN messages m ON m.id=page.value JOIN runs r ON r.id=m.run_id AND r.conversation_id=m.conversation_id
+    JOIN conversations c ON c.id=r.conversation_id
+    LEFT JOIN meta pointer ON pointer.key='reply_document_message:'||m.id
+    LEFT JOIN artifacts a ON a.id=json_extract(CASE WHEN json_valid(pointer.value) THEN pointer.value END,'$.artifactId')
+      AND a.run_id=r.id AND a.conversation_id=m.conversation_id
+    WHERE c.kind='main' AND (a.id IS NOT NULL OR (
+      pointer.key IS NULL AND r.parent_run IS NULL AND r.state='completed' AND r.step=1 AND r.tool_count=0
+      AND r.epoch=c.epoch AND r.segment>=?
+      AND NOT EXISTS(SELECT 1 FROM suppressed WHERE source_id=r.source_message)
+      AND NOT EXISTS(SELECT 1 FROM meta WHERE key='work_superseded:'||r.id)
+      AND EXISTS(SELECT 1 FROM audits event WHERE event.run_id=r.id AND event.type='ResponseCompleted'
+        AND json_extract(CASE WHEN json_valid(event.detail) THEN event.detail END,'$.messageId')=m.id)))`,
+    JSON.stringify(plainReplies),connectionFloor(store,'iris')).map(row=>[row.id,row.saved]):[]);
+  for(const outcome of outcomes.values()){
+    if(rows[0]?.conversation_id==='iris' && outcome.state==='failed' &&
+       !store.get('SELECT 1 FROM meta WHERE key=?','work_superseded:'+outcome.id)){
+      const failure=firstFailureHint(store,outcome.id);
+      if(failure)outcome.firstFailure={category:failure.category};
+    }
+  }
   const attachments = rows.map(row => unpack(row.attachment));
   const receiptIds = attachments.filter(a=>a?.type==='price_receipt' && typeof a.record?.id==='string').map(a=>a.record.id);
   const ledger = receiptIds.length ? store.all('SELECT id,state,revision FROM prices WHERE id IN (SELECT value FROM json_each(?))',
@@ -199,7 +225,7 @@ export function presentMessages(store, rows) {
   return rows.map((row,index) => {
     const attachment = attachments[index];
     const item = {...row, memory_refs:unpack(row.memory_refs)??[], price_refs:unpack(row.price_refs)??[],
-      attachment, provider:unpack(row.profile_snapshot), outcome:outcomes.get(row.id)};
+      attachment, provider:unpack(row.profile_snapshot), outcome:outcomes.get(row.id), canReviewDocument:documentIds.has(row.id)&&!documentIds.get(row.id), savedReplyDocument:documentIds.get(row.id)??null};
     if (row.role === 'system' && attachment?.type === 'memory') {
       const record=memoryRecord(store,row,attachment);
       item.memoryState=record.state;

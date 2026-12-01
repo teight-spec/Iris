@@ -1,3 +1,4 @@
+import {firstRetryMeta} from './first-retry.mjs';
 import {returnFinishMeta} from './return-finish.mjs';
 import {revisionLineage} from './work-lineage.mjs';
 import {fail} from './util.mjs';
@@ -22,7 +23,9 @@ function validateReceiptConsent(db,run,consent){
 }
 // Recovery admission: parse app-owned workflow metadata, never execute backup-provided code.
 export function validateWorkMetadata(db){
- const adapter={get:(sql,...args)=>db.prepare(sql).get(...args)};
+ const adapter={get:(sql,...args)=>db.prepare(sql).get(...args),all:(sql,...args)=>db.prepare(sql).all(...args)};
+ for(const row of db.prepare("SELECT key FROM meta WHERE key GLOB 'first_retry:*'").iterate())firstRetryMeta(adapter,row.key.slice('first_retry:'.length),{historical:true});
+ for(const row of db.prepare("SELECT key FROM meta WHERE key GLOB 'work_revision:*' AND json_valid(value) AND json_type(value,'$.firstRetry') IS NOT NULL").iterate())firstRetryMeta(adapter,row.key.slice('work_revision:'.length),{historical:true});
  // One restore-time pass also finds a lost revision marker or orphaned receipt.
  for(const row of db.prepare("SELECT key FROM meta WHERE key GLOB 'return_finish:*'").iterate())returnFinishMeta(adapter,row.key.slice('return_finish:'.length));
  for(const row of db.prepare("SELECT r.id FROM runs r JOIN messages m ON m.id=r.source_message WHERE CASE WHEN json_valid(m.attachment) THEN json_extract(m.attachment,'$.type')='role_return_finish' ELSE 0 END").iterate())returnFinishMeta(adapter,row.id);

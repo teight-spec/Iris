@@ -1,0 +1,56 @@
+.first-document-review {
+  width: min(700px, calc(100vw - 30px));
+  height: min(780px, calc(100dvh - 30px));
+  max-height: calc(100dvh - 30px);
+  box-sizing: border-box;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.first-document-review h3 {font-size: 13px;}
+.first-original, .first-document-body, .first-receiver {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.first-document-review pre {
+  max-height: 30dvh;
+  padding: 12px;
+  background: #f5f6fa;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.first-document-review summary {min-height: 32px;cursor: pointer;line-height: 1.8;font-size: 12px;}
+.first-review-note, .first-receiver p {font-size: 12px;line-height: 1.8;overflow-wrap: anywhere;color: var(--quiet);}
+.first-receiver strong {font-size: 13px;overflow-wrap: anywhere;}
+.first-document-source {margin: 12px 0;}
+.first-document-review footer {display: flex;justify-content: flex-end;gap: 9px;flex-wrap: wrap;margin-top: 20px;}
+@media(max-width:520px) {
+  .first-document-review {padding: 18px;}
+  .first-document-review footer button {min-height: 38px;}
+}
+
+.message-document-action,.first-failure-action .record-link {
+  display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:4px 9px;
+  color:var(--ink);border:1px solid var(--rule);border-radius:7px;background:transparent;
+}
+.message-document-action {margin-top:9px;}
+.first-failure-action {display:flex;justify-content:flex-end;margin:-5px 0 10px;}
+.message-document-action:hover,.first-failure-action .record-link:hover {background:#f1f2f8;}
+.document-input-source {padding:0 12px 12px;border-bottom:1px solid var(--rule);}
+.document-input-source h3 {font-size:13px;}
+.document-input-source p,.document-input-source pre {white-space:pre-wrap;overflow-wrap:anywhere;}
+.document-input-source pre {max-height:30vh;overflow:auto;}
+
+.document-preview-page {
+  max-height:40dvh;overflow:auto;overflow-wrap:anywhere;padding:16px 20px 10px;
+  border:1px solid var(--rule);border-radius:8px;background:#fff;
+}
+.document-preview-page .markdown {font-size:14px;line-height:1.7;}
+.document-preview-page .markdown h1 {font-size:22px;line-height:1.35;margin:0 0 .6em;}
+.document-preview-page .markdown h2 {font-size:18px;}
+.document-preview-page .markdown h3 {font-size:16px;}
+@media(max-width:520px){.document-preview-page {padding:14px 12px 6px;}}

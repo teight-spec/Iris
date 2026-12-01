@@ -1,3 +1,5 @@
+import {saveReplyDocument} from './reply-document.mjs';
+import {firstRetryPreview,firstRetryMeta,firstRetryContext,firstRetrySourceHash,firstRetryInput} from './first-retry.mjs';
 import {returnFinishPreview,returnFinishContext,returnFinishMeta} from './return-finish.mjs';
 import {resolveRoleReturn,roleReturnGrant,delegatedTaskPacket} from './role-return.mjs';
 import {monthlyBudgetMicroCNY} from './meter.mjs';
@@ -84,7 +86,13 @@ export class Runtime{
    return visible;
  }
  reviewRoleReturn(p){return returnFinishPreview(this.store,p,this.profile,{fixture:this.fixture,connected:!!this.connected});}
+ reviewFirstRetry(p){
+   const preview=firstRetryPreview(this.store,p,this.profile,{fixture:this.fixture,connected:!!this.connected});
+   if(preview.canSend)try{const ctx=firstRetryInput(preview.source,this.profile);this.checkRequestBudget(this.store.get('SELECT * FROM runs WHERE id=?',p.runId),this.profile,ctx.inputBound);}catch(error){return {...preview,canSend:false,reason:error.message};}
+   return preview;
+ }
  buildContext(run,profile,options={}){
+   if(firstRetryMeta(this.store,run.id))return firstRetryContext(this.store,run,profile,{fixture:this.fixture,connected:!!this.connected});
    if(returnFinishMeta(this.store,run.id))return returnFinishContext(this.store,run,profile,{fixture:this.fixture,connected:!!this.connected});
    const fixture={fixture:this.fixture};
    const quotes=handoffMaterial(this.store,run,profile,fixture);
@@ -152,6 +160,24 @@ export class Runtime{
    const result=this.correctMemory(p.conversationId,{memoryId:record.current.id,expectedRevision:p.expectedRevision,body},source,null);
    next={abort:result.stopped};
    return {memoryId:result.memoryId,revision:result.revision,stopped:result.stopped};
+ }
+ case 'document.saveReply':{return saveReplyDocument(this.store,p);}
+ case 'work.retryFirst':{
+   object(p,['conversationId','runId','previewFingerprint']);
+   const preview=this.reviewFirstRetry({conversationId:p.conversationId,runId:p.runId});
+   if(!preview.canSend)fail('FIRST_RETRY_UNAVAILABLE',preview.reason);
+   if(preview.fingerprint!==p.previewFingerprint)fail('FIRST_RETRY_CHANGED','原输入或接收方已改变，请重新核对');
+   const previous=this.store.get('SELECT * FROM runs WHERE id=?',p.runId);
+   const mid=this.store.message(p.conversationId,'user',preview.source.text,{attachment:preview.source.attachment??null});
+   const rid=this.newRun(p.conversationId,mid),run=this.store.get('SELECT * FROM runs WHERE id=?',rid);
+   const source=this.store.get('SELECT * FROM messages WHERE id=?',mid),sourceHash=firstRetrySourceHash(source);
+   this.store.run('INSERT INTO meta VALUES(?,?)','work_revision:'+rid,json({format:1,revision:2,previousRunId:previous.id,goal:preview.source.text,changes:'明确重试第一条失败请求的原输入',firstRetry:sourceHash,originalSourceId:previous.source_message,originalSourceHash:sourceHash,receiverFingerprint:this.profile.fingerprint}));
+   this.store.run('INSERT INTO meta VALUES(?,?)','work_superseded:'+previous.id,json({newRunId:rid,revision:2}));
+   this.store.run('INSERT INTO meta VALUES(?,?)','first_retry:'+rid,json({format:1,runId:rid,previousRunId:previous.id,sourceId:mid,originalSourceId:previous.source_message,sourceHash,receiverFingerprint:this.profile.fingerprint}));
+   const ctx=firstRetryContext(this.store,run,this.profile,{fixture:this.fixture,connected:!!this.connected});
+   this.checkRequestBudget(run,this.profile,ctx.inputBound);
+   this.store.audit(rid,'FirstRetryAuthorized',{previousRunId:previous.id,sourceHash,receiverFingerprint:this.profile.fingerprint,maxRequests:1});
+   next={drive:rid};return {runId:rid,maxRequests:1};
  }
  case 'work.finishReturn':{
    object(p,['conversationId','artifactId','instruction','previewFingerprint']);
@@ -239,7 +265,7 @@ export class Runtime{
    if(root.calls>=24||root.tokens+inputBound+profile.outputTokens>64000)fail('TURN_LIMIT','本次任务已达到请求或 token 上限');
    return upper;
  }
- reserve(r,profile,inputBound){return this.store.tx(()=>{this.guard(r.id);const phaseRow=this.store.get('SELECT value FROM meta WHERE key=?','synthesis:'+r.id);if(phaseRow){const phase=parse(phaseRow.value);if(!['queued','active'].includes(phase.state)||phase.calls>=phase.maxCalls)fail('SYNTHESIS_LIMIT','有限综合达到两次请求上限；保留已有结果');this.store.run('UPDATE meta SET value=? WHERE key=?',json({...phase,state:'active',calls:phase.calls+1}),'synthesis:'+r.id);}if(returnFinishMeta(this.store,r.id)&&this.store.get('SELECT id FROM requests WHERE run_id=? LIMIT 1',r.id))fail('ROLE_RETURN_LIMIT','交付最多发送一次请求');const upper=this.checkRequestBudget(r,profile,inputBound);const requestId=id();this.store.run('INSERT INTO requests(id,run_id,root_id,period,state,input_bound,output_bound,upper_cost,profile_hash,created_at,profile_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?)',requestId,r.id,r.root_id,time().slice(0,7),'reserved',inputBound,profile.outputTokens,upper,profile.fingerprint,time(),json(profile));this.store.audit(r.id,'RequestReserved',{requestId,inputBound,outputBound:profile.outputTokens,upper});return requestId;});}
+ reserve(r,profile,inputBound){return this.store.tx(()=>{this.guard(r.id);const phaseRow=this.store.get('SELECT value FROM meta WHERE key=?','synthesis:'+r.id);if(phaseRow){const phase=parse(phaseRow.value);if(!['queued','active'].includes(phase.state)||phase.calls>=phase.maxCalls)fail('SYNTHESIS_LIMIT','有限综合达到两次请求上限；保留已有结果');this.store.run('UPDATE meta SET value=? WHERE key=?',json({...phase,state:'active',calls:phase.calls+1}),'synthesis:'+r.id);}if(firstRetryMeta(this.store,r.id)&&this.store.get('SELECT id FROM requests WHERE run_id=? LIMIT 1',r.id))fail('FIRST_RETRY_LIMIT','明确重试最多发送一次请求，没有自动再次发送');if(returnFinishMeta(this.store,r.id)&&this.store.get('SELECT id FROM requests WHERE run_id=? LIMIT 1',r.id))fail('ROLE_RETURN_LIMIT','交付最多发送一次请求');const upper=this.checkRequestBudget(r,profile,inputBound);const requestId=id();this.store.run('INSERT INTO requests(id,run_id,root_id,period,state,input_bound,output_bound,upper_cost,profile_hash,created_at,profile_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?)',requestId,r.id,r.root_id,time().slice(0,7),'reserved',inputBound,profile.outputTokens,upper,profile.fingerprint,time(),json(profile));this.store.audit(r.id,'RequestReserved',{requestId,inputBound,outputBound:profile.outputTokens,upper});return requestId;});}
  hasExecutionSlot(){return this.controllers.size<3;}
  dispatchQueued(){if(this.closed||this.store.closed)return;for(const q of this.store.all("SELECT id FROM runs WHERE state='queued' ORDER BY created_at LIMIT 3"))if(!this.driving.has(q.id)&&!this.tasks.has(q.id))queueMicrotask(()=>void this.launch(q.id));}
  async drive(runId){if(this.driving.has(runId)||this.closed||this.store.closed)return false;const r0=this.store.get('SELECT * FROM runs WHERE id=?',runId);if(!r0||terminal.has(r0.state))return false;const active=this.store.get("SELECT COUNT(*) n FROM runs WHERE state='running' AND (parent_run IS NOT NULL)=?",r0.parent_run?1:0).n;if(active>=(r0.parent_run?2:1)||!this.hasExecutionSlot()){this.store.run("UPDATE runs SET state='queued',reason='等待本地执行位置' WHERE id=?",runId);this.changed();return true;}this.driving.add(runId);let state=this.continuations.get(runId)??{append:[],calls:[],index:0,memoryRefs:[],priceRefs:[]};this.continuations.set(runId,state);let currentRequest=null,assistantId=null,assistantText='',assistantBytes=0;try{if(!this.profile||!this.connected)fail('CONNECTION_REQUIRED','请先连接一个模型；保存配置不会自动发送请求');for(;;){let r=this.guard(runId);this.store.run("UPDATE runs SET state='running' WHERE id=?",runId);if(state.remote){await this.executeRemote(r,state);r=this.guard(runId);}this.store.run("UPDATE runs SET state='running',reason='',updated_at=? WHERE id=?",time(),runId);while(state.index<state.calls.length){r=this.guard(runId);const call=state.calls[state.index];if(!allowedTools(this.store.conversation(r.conversation_id).kind,!!this.mcp).some(t=>t.function.name===call.name))fail('TOOL_DENIED','当前角色没有这项工具权限');this.validateTool(call.name,call.args,r);this.store.run('UPDATE runs SET tool_count=tool_count+1 WHERE id=?',runId);if(this.store.get('SELECT tool_count n FROM runs WHERE id=?',runId).n>16)fail('TOOL_LIMIT','本轮工具达到上限');if(['recall','query_prices','read_role_result','read_artifact'].includes(call.name)){const value=this.readTool(call.name,call.args,r,state);appendReadResult(state,call,value);state.index++;continue;}const actionId=id(),args={...call.args};if(call.name==='mcp_call'){args.configFingerprint=this.mcp.fingerprint;args.endpoint=this.mcp.endpoint;args.input=inputArguments(this.mcp.tool,args.inputJson);
@@ -261,6 +287,9 @@ export class Runtime{
  const scoped=!!this.store.get('SELECT key FROM meta WHERE key=?','work_revision:'+r.id) ||
    !!this.store.get('SELECT key FROM meta WHERE key=?','synthesis:'+r.id);
  const ctx=this.buildContext(r,profile,{...state,scopeRunOnly:scoped});
+ const sourceAtDispatch=this.store.get('SELECT body,attachment FROM messages WHERE id=? AND conversation_id=?',r.source_message,r.conversation_id);
+ if(!sourceAtDispatch)fail('SOURCE_MISSING','本次请求所属原文无法核对');
+ const sourceReceipt={sourceMessageId:r.source_message,sourceHash:firstRetrySourceHash(sourceAtDispatch)};
  if(flash)state.frozenSystem??=ctx.messages[0].content;
  state.memoryRefs=[...new Map([...state.memoryRefs,...ctx.memoryRefs].map(x=>[json(x),x])).values()];
  state.priceRefs=[...new Map([...state.priceRefs,...ctx.priceRefs].map(x=>[json(x),x])).values()];
@@ -276,14 +305,14 @@ export class Runtime{
    if(returnFinishMeta(this.store,r.id))returnFinishContext(this.store,r,profile,{fixture:this.fixture,connected:!!this.connected});
    this.store.run("UPDATE requests SET state='claimed' WHERE id=? AND state='reserved'",currentRequest);
    this.store.run('UPDATE runs SET step=step+1 WHERE id=?',runId);
-   this.store.audit(runId,'ContextAssembled',{requestId:currentRequest,systemHash:hash(ctx.messages[0]),
+   this.store.audit(runId,'ContextAssembled',{requestId:currentRequest,...sourceReceipt,systemHash:hash(ctx.messages[0]),
      toolsHash:hash(ctx.tools),messageRoles:ctx.messages.map(m=>m.role),inputUpperBound:ctx.inputBound,
      memoryRefs:state.memoryRefs,priceRefs:state.priceRefs,profileFingerprint:profile.fingerprint,
      ...(ctx.historyLimited?{historyLimited:true}:{}),
      ...(ctx.handoffRefs.length?{handoffSources:ctx.handoffRefs}:{}),
      ...(flash?{protocol:'deepseek-flash'}:{}),
      ...(r.conversation_id==='prices'?{priceLookupEvidence:priceRequestEvidence(ctx.messages,state)}:{})});
-   this.store.audit(runId,'RequestClaimed',{requestId:currentRequest});
+   this.store.audit(runId,'RequestClaimed',{requestId:currentRequest,...sourceReceipt});
  });
  this.changed();
  try{
@@ -310,6 +339,7 @@ export class Runtime{
  this.guard(runId);
  if(usage&&(usage.input>ctx.inputBound||usage.output>profile.outputTokens))fail('USAGE_ENVELOPE','服务用量超出声明范围，费用保留待核实，未执行工具');
  if(!done)fail('PROVIDER_INTERRUPTED','服务未完整结束');
+ if(firstRetryMeta(this.store,r.id)&&(calls.length||!assistantText.trim()))fail('FIRST_RETRY_RESPONSE','本次只允许一份完整文字回复，工具或空回复均未接受');
  const request=currentRequest;
  this.store.tx(()=>{
    this.guard(runId);
@@ -321,7 +351,7 @@ export class Runtime{
      json(state.memoryRefs),json(state.priceRefs),assistantId);
    const hasCache=flash&&usage&&[usage.cacheHit,usage.cacheMiss].every(n=>Number.isSafeInteger(n)&&n>=0)&&
      usage.cacheHit+usage.cacheMiss===usage.input;
-   this.store.audit(runId,'ResponseCompleted',{requestId:request,usageKnown:!!usage,
+   this.store.audit(runId,'ResponseCompleted',{requestId:request,usageKnown:!!usage,messageId:assistantId,replyHash:hash(assistantText),...sourceReceipt,
      ...(hasCache?{cache:{hit:usage.cacheHit,miss:usage.cacheMiss}}:{})});
  });
  currentRequest=null;
@@ -334,7 +364,7 @@ export class Runtime{
    if(calls.length!==1||calls[0].name!=='create_artifact')fail('ROLE_RETURN_DELIVERY','交付必须且只能提出一个附件保存操作');
  }
  if(!calls.length){
-   if(flash && !scoped && wireAssistant && !this.store.get('SELECT id FROM runs WHERE parent_run=? LIMIT 1',r.id))
+   if(flash && !firstRetryMeta(this.store,r.id) && !scoped && wireAssistant && !this.store.get('SELECT id FROM runs WHERE parent_run=? LIMIT 1',r.id))
      this.flashTurns.remember(this.store,r,profile,assistantId,[...state.append,wireAssistant],state.memoryRefs,state.priceRefs);
    this.complete(runId);
    return;
@@ -343,7 +373,15 @@ export class Runtime{
    tool_calls:calls.map(c=>({id:c.id,type:'function',function:{name:c.name,arguments:json(c.args)}}))});
  state.proposalRequestId=request;state.calls=calls;state.index=0;this.changed();
  }}
- catch(e){if(!this.store.closed){this.store.tx(()=>{this.store.run("UPDATE actions SET state='remote_not_sent' WHERE run_id=? AND state IN('approved_remote','remote_preparing')",runId);this.store.run("UPDATE actions SET state='remote_unknown' WHERE run_id=? AND state='remote_claimed'",runId);if(currentRequest)this.store.run("UPDATE requests SET state=CASE WHEN state='reserved' THEN 'not_sent' ELSE 'unknown' END WHERE id=? AND state IN('reserved','claimed')",currentRequest);const r=this.store.get('SELECT * FROM runs WHERE id=?',runId);if(r&&!terminal.has(r.state))this.store.run("UPDATE runs SET state='failed',reason=?,updated_at=? WHERE id=?",this.safeError(e),time(),runId);if(assistantId)this.store.run("UPDATE messages SET body=?,status='partial' WHERE id=? AND status='streaming'",assistantText,assistantId);this.store.audit(runId,'RunFailed',{code:e.code??'INTERNAL_ERROR'});});this.continuations.delete(runId);this.notifyParent(runId,false);}}
+ catch(e){if(!this.store.closed){this.store.tx(()=>{this.store.run("UPDATE actions SET state='remote_not_sent' WHERE run_id=? AND state IN('approved_remote','remote_preparing')",runId);this.store.run("UPDATE actions SET state='remote_unknown' WHERE run_id=? AND state='remote_claimed'",runId);if(currentRequest)this.store.run("UPDATE requests SET state=CASE WHEN state='reserved' THEN 'not_sent' ELSE 'unknown' END WHERE id=? AND state IN('reserved','claimed')",currentRequest);const r=this.store.get('SELECT * FROM runs WHERE id=?',runId);if(r&&!terminal.has(r.state))this.store.run("UPDATE runs SET state='failed',reason=?,updated_at=? WHERE id=?",this.safeError(e),time(),runId);if(assistantId)this.store.run("UPDATE messages SET body=?,status='partial' WHERE id=? AND status='streaming'",assistantText,assistantId);this.store.audit(runId,'RunFailed',{code:e.code??'INTERNAL_ERROR'});
+ const physical=this.store.all('SELECT id,state FROM requests WHERE run_id=? LIMIT 2',runId);
+ if(r?.conversation_id==='iris'&&r.root_id===r.id&&!r.parent_run&&r.step===1&&!r.tool_count&&
+    !this.store.get('SELECT 1 FROM meta WHERE key IN (?,?)','work_revision:'+r.id,'run_inputs:'+r.id)&&physical.length===1&&physical[0].state==='unknown'&&assistantText===''&&!this.store.get('SELECT 1 FROM actions WHERE run_id=? LIMIT 1',runId)&&!this.store.get('SELECT 1 FROM runs WHERE parent_run=? LIMIT 1',runId)){
+  const original=this.store.get('SELECT * FROM messages WHERE id=?',r.source_message);
+  if(original?.role==='user'&&original.status==='complete'&&!parse(original.memory_refs).length&&!parse(original.price_refs).length&&
+     (!original.attachment||typeof parse(original.attachment)?.filename==='string'&&typeof parse(original.attachment)?.text==='string'))
+    this.store.audit(runId,'FirstRequestFailed',{format:1,requestId:physical[0].id,code:e.code??'INTERNAL_ERROR',sourceHash:firstRetrySourceHash(original)});
+ }});this.continuations.delete(runId);this.notifyParent(runId,false);}}
  finally{this.driving.delete(runId);if(!this.closed&&!this.store.closed){this.changed();this.dispatchQueued();}}return false;}
  safeError(e){const known={TOOL_DENIED:'TOOL_DENIED：模型提出了未开放的操作，本次操作未执行',CONNECTION_REQUIRED:'请先连接一个模型；没有发送请求',AUTH_FAILED:'连接认证未通过，请核对密钥',RATE_LIMITED:'服务限流，本次没有自动重试',RUN_STOPPED:'本机后续工作已停止；已发送请求费用可能未知'};return known[e.code]??(e.code&&/^[A-Z_0-9]+$/.test(e.code)?`${e.code}：${e.message}`:'本地工作未完成，保留已完成内容；没有自动重试');}
  complete(runId){const r=this.guard(runId),phaseRow=this.store.get('SELECT value FROM meta WHERE key=?','synthesis:'+runId),phase=phaseRow?parse(phaseRow.value):null;const children=this.store.all('SELECT state FROM runs WHERE parent_run=?',runId),waiting=children.some(c=>!terminal.has(c.state)),incomplete=children.some(c=>['failed','cancelled','interrupted'].includes(c.state)),hasChildren=children.length>0&&!phase;this.store.tx(()=>{this.store.run('UPDATE runs SET state=?,reason=?,updated_at=? WHERE id=?',waiting||hasChildren?'waiting_child':incomplete?'failed':'completed',waiting?'主回复已结束，角色工作仍在进行':incomplete?'部分角色未完成，已保留返回内容':'',time(),runId);if(phase)this.store.run('UPDATE meta SET value=? WHERE key=?',json({...phase,state:'completed'}),'synthesis:'+runId);this.store.audit(runId,waiting||hasChildren?'ForegroundReplyCompleted':'RunCompleted');});this.continuations.delete(runId);if(hasChildren&&!waiting)this.reconcileParent(runId);if(!hasChildren&&!waiting)this.notifyParent(runId,!incomplete);this.changed();}
@@ -352,7 +390,7 @@ export class Runtime{
  launch(rid){if(this.closed||this.store.closed||this.tasks.has(rid))return;const task=this.drive(rid);this.tasks.set(rid,task);void task.then(deferred=>{this.tasks.delete(rid);if(!deferred&&!this.closed&&!this.store.closed&&this.store.get('SELECT state FROM runs WHERE id=?',rid)?.state==='queued')queueMicrotask(()=>void this.launch(rid));},()=>{this.tasks.delete(rid);});return task;}
  shareableMemory(memoryId,owner,run=null){const m=this.store.get("SELECT * FROM memories WHERE id=? AND owner=? AND state='active'",memoryId,owner);if(!m||run&&!memoryInConnection(this.store,m,run)||hash(this.store.get('SELECT body FROM messages WHERE id=? AND conversation_id=?',m.source_id,owner)?.body??'')!==m.source_hash)fail('MEMORY_SCOPE','这条记忆不属于当前会话或来源已失效');return m;}
  validateRoleName(name,except=''){if(['iris','sarah','eliza','vesper','pip'].includes(name.trim().toLowerCase()))fail('MODEL_IDENTITY_RESERVED','这个名字属于主助理或尚未接入的未来模型，请为当前连接下的角色另起名字');if(this.store.get('SELECT id FROM conversations WHERE LOWER(name)=LOWER(?) AND id<>?',name.trim(),except))fail('ROLE_NAME_TAKEN','这个角色名字已经存在');}
- validateTool(name,args,r){const phase=this.store.get('SELECT value FROM meta WHERE key=?','synthesis:'+r.id);if(phase&&['queued','active'].includes(parse(phase.value).state)&&!['create_artifact','read_role_result','read_artifact'].includes(name))fail('SYNTHESIS_TOOL_DENIED','最终综合不能扩大权限或再次派工');const schema=allowedTools(this.store.conversation(r.conversation_id).kind,!!this.mcp).find(t=>t.function.name===name)?.function.parameters;if(!schema)fail('TOOL_DENIED','没有这项权限');object(args,Object.keys(schema.properties));for(const key of schema.required)if(args[key]===undefined)fail('TOOL_ARGUMENT_INVALID','工具缺少必填项');for(const [key,value]of Object.entries(args)){const type=schema.properties[key]?.type;if(type==='string')text(value,key==='body'?200000:key==='task'?20000:4000);if(type==='number'&&(typeof value!=='number'||!Number.isFinite(value)))fail('TOOL_ARGUMENT_INVALID','数字无效');if(type==='integer')integer(value,0,1000000);if(type==='array'&&(!Array.isArray(value)||value.length>3||new Set(value).size!==value.length||value.some(x=>typeof x!=='string'||x.length>100)))fail('TOOL_ARGUMENT_INVALID','记忆选择最多三条且不可重复');if(type==='boolean'&&typeof value!=='boolean')fail('TOOL_ARGUMENT_INVALID','请选择明确的开关值');}
+ validateTool(name,args,r){if(firstRetryMeta(this.store,r.id))fail('FIRST_RETRY_TOOL_DENIED','本次明确重试只允许一次文字回复，没有工具权限');const phase=this.store.get('SELECT value FROM meta WHERE key=?','synthesis:'+r.id);if(phase&&['queued','active'].includes(parse(phase.value).state)&&!['create_artifact','read_role_result','read_artifact'].includes(name))fail('SYNTHESIS_TOOL_DENIED','最终综合不能扩大权限或再次派工');const schema=allowedTools(this.store.conversation(r.conversation_id).kind,!!this.mcp).find(t=>t.function.name===name)?.function.parameters;if(!schema)fail('TOOL_DENIED','没有这项权限');object(args,Object.keys(schema.properties));for(const key of schema.required)if(args[key]===undefined)fail('TOOL_ARGUMENT_INVALID','工具缺少必填项');for(const [key,value]of Object.entries(args)){const type=schema.properties[key]?.type;if(type==='string')text(value,key==='body'?200000:key==='task'?20000:4000);if(type==='number'&&(typeof value!=='number'||!Number.isFinite(value)))fail('TOOL_ARGUMENT_INVALID','数字无效');if(type==='integer')integer(value,0,1000000);if(type==='array'&&(!Array.isArray(value)||value.length>3||new Set(value).size!==value.length||value.some(x=>typeof x!=='string'||x.length>100)))fail('TOOL_ARGUMENT_INVALID','记忆选择最多三条且不可重复');if(type==='boolean'&&typeof value!=='boolean')fail('TOOL_ARGUMENT_INVALID','请选择明确的开关值');}
  if(name==='mcp_call'){if(!this.mcp||args.toolName!==this.mcp.tool.name)fail('MCP_NOT_CONFIGURED','没有这个已固定的远程工具');inputArguments(this.mcp.tool,args.inputJson);}
  if(name==='create_role'){text(args.name,40);this.validateRoleName(args.name);text(args.purpose,4000);if(Buffer.byteLength(args.purpose)>4000)fail('ROLE_CONTEXT_LIMIT','角色设定超过本连接的上下文预算，请缩短');if(args.avatar!==undefined)integer(args.avatar,1,6);if(this.store.get("SELECT COUNT(*) n FROM conversations WHERE kind='role' AND id NOT LIKE 'room:%'").n>=12)fail('ROLE_LIMIT','角色已达十二个上限');}
  if(name==='delegate'){for(const memoryId of args.memoryIds??[])this.shareableMemory(memoryId,r.conversation_id,r);const role=this.store.conversation(args.roleId);if(role.kind!=='role')fail('ROLE_INVALID','只能交办给已创建的角色');if(this.store.get("SELECT id FROM runs WHERE conversation_id=? AND state IN('queued','running','waiting_approval','waiting_child')",role.id))fail('ROLE_BUSY','这个角色正在处理另一项工作');if(r.parent_run)fail('DELEGATION_DEPTH','角色不能再自行创建下级工作');}
