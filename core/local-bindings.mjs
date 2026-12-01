@@ -82,6 +82,7 @@ export async function verifyLocalModel(endpoint,model) {
    });
    response.on('error',()=>finish(Object.assign(new Error('本机模型目录连接中断'),{code:'LOCAL_BINDING_NETWORK'})));
    response.on('aborted',()=>finish(Object.assign(new Error('本机模型目录连接中断'),{code:'LOCAL_BINDING_NETWORK'})));
+   response.on('close',()=>{if(!settled)finish(Object.assign(new Error('本机模型目录连接中断'),{code:'LOCAL_BINDING_NETWORK'}));});
   });
   request.on('error',()=>finish(Object.assign(new Error('本机模型服务不可达或核验超时，未绑定'),
    {code:controller.signal.aborted?'LOCAL_BINDING_TIMEOUT':'LOCAL_BINDING_NETWORK'})));
@@ -119,9 +120,13 @@ export class LocalBindings {
   }catch{this.records.clear();}
  }
  save() {
-  this.store.run('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',KEY,
-   JSON.stringify({format:1,bindings:[...this.records.values()]}));
-  this.store.bump();
+  const write=()=>{
+   this.store.run('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',KEY,
+    JSON.stringify({format:1,bindings:[...this.records.values()]}));
+   this.store.bump();
+  };
+  if(this.store.db?.isTransaction)write();
+  else this.store.tx(write);
  }
  list() {
   return {bindings:[...LOCAL_IDENTITIES].map(([identityId,name])=>{

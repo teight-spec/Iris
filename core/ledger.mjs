@@ -177,15 +177,17 @@ export function buildRunLedger(store,{conversationId,runId,now=new Date(),appVer
   const children=authorizedChildren(store,run);
   const runs=[run,...children],runIds=runs.map(row=>row.id);
   const placeholders=runIds.map(()=>'?').join(',');
-  const requests=store.all(`SELECT q.* FROM requests q JOIN runs r ON r.id=q.run_id
-    WHERE r.id IN (${placeholders}) AND q.root_id=r.root_id ORDER BY q.rowid LIMIT ?`,...runIds,limit);
+  const allRequests=store.all(`SELECT q.* FROM requests q JOIN runs r ON r.id=q.run_id
+    WHERE r.id IN (${placeholders}) AND q.root_id=r.root_id ORDER BY q.rowid LIMIT ?`,...runIds,limit+1);
+  const truncated=allRequests.length>limit;
+  const requests=truncated?allRequests.slice(0,limit):allRequests;
   const actions=store.all('SELECT * FROM actions WHERE run_id=? AND conversation_id=? ORDER BY rowid LIMIT ?',run.id,conversationId,limit);
   const artifacts=visibleArtifacts(store,run,children,inScope);
   const decisions=decisionNoticesFor({state:run.state,reason:run.reason,actions,requests});
   const labelledActions=actions.map(action=>({...action,title:Object.hasOwn(actionTitles,action.type)?actionTitles[action.type]:'未识别的操作'}));
 
   const settled=requests.filter(request=>request.state==='settled');
-  const projection=projectRequests(requests,{truncated:requests.length>=limit});
+  const projection=projectRequests(requests,{truncated});
   const totals={requests:projection.calls,settled:settled.length,unknown:projection.unknownCostCount,
     measuredCost:projection.measuredCostEstimate,upperCost:projection.held,
     inputTokens:projection.measuredInputTokens,outputTokens:projection.measuredOutputTokens,

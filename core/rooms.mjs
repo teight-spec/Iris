@@ -184,7 +184,7 @@ export class Rooms {
       model:profile.model,...(route.binding?{bindingFingerprint:route.binding.fingerprint}:{})});
      this.save();
     });
-    let usage=null,done=false,lastEmit=0;
+    let usage=null,done=false,lastEmit=0,entryBytes=0;
     try{
      const options={signal:controller.signal,fixture:this.runtime.fixture,
       ...(route.binding?{requiredModel:route.binding.model}:{key:this.runtime.getKey()})};
@@ -194,13 +194,14 @@ export class Rooms {
       this.checkRoute(room,participant,route);
       if(event.type==='tool')fail('ROOM_TOOL_DENIED','房间发言没有工具权限');
       if(event.type==='text'){
+       entryBytes+=Buffer.byteLength(event.text);
+       if(entryBytes>8000)fail('ROOM_OUTPUT_LIMIT','单次发言超过8KB');
        entry.body+=event.text;
-       if(Buffer.byteLength(entry.body)>8000)fail('ROOM_OUTPUT_LIMIT','单次发言超过8KB');
        if(Date.now()-lastEmit>45){this.save();lastEmit=Date.now();}
       }else if(event.type==='usage')usage=event;
       else if(event.type==='done')done=true;
      }
-    }finally{clearTimeout(timer);this.runtime.controllers.delete(runId);}
+    }finally{clearTimeout(timer);this.runtime.controllers.delete(runId);this.runtime.dispatchQueued?.();}
     if(room.state!=='running')fail('ROOM_PAUSED','讨论已暂停');
     this.checkRoute(room,participant,route);
     if(!done)fail('PROVIDER_INTERRUPTED','房间响应未完整结束');
@@ -223,14 +224,16 @@ export class Rooms {
    this.store.run("UPDATE runs SET state='completed',reason=? WHERE id=?",room.reason,runId);
    this.save();
   }catch(error){
-   if(requestId)this.store.run("UPDATE requests SET state=CASE WHEN state='reserved' THEN 'not_sent' ELSE 'unknown' END WHERE id=? AND state IN('reserved','claimed')",requestId);
-   if(entry)entry.status='partial';
-   if(room.state==='running'){
-    room.state=this.runtime.closed?'interrupted':'failed';
-    room.reason=this.runtime.safeError(error);
-    this.store.run("UPDATE runs SET state='interrupted',reason=? WHERE id=?",room.reason,runId);
+   if(!this.store.closed){
+    if(requestId)this.store.run("UPDATE requests SET state=CASE WHEN state='reserved' THEN 'not_sent' ELSE 'unknown' END WHERE id=? AND state IN('reserved','claimed')",requestId);
+    if(entry)entry.status='partial';
+    if(room.state==='running'){
+     room.state=this.runtime.closed?'interrupted':'failed';
+     room.reason=this.runtime.safeError(error);
+     this.store.run('UPDATE runs SET state=?,reason=? WHERE id=?',room.state,room.reason,runId);
+    }
+    this.save();
    }
-   this.save();
   }
  }
  publish(roomId) {
