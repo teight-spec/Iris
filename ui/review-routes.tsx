@@ -4,7 +4,8 @@ import type {Row} from './api';
 import './review-routes.css';
 
 export type ReviewRoute={surfaceId:string;actionIds:string[]};
-export type ReviewOrigin={cid:string;view:string;label:string};
+export type HistoryReturn={cursor:number;messageId:string;offset:number;epoch:number};
+export type ReviewOrigin={cid:string;view:string;label:string;history?:HistoryReturn};
 export type ReviewVisit=ReviewRoute & {origin:ReviewOrigin};
 const surfaceName=(route:ReviewRoute,conversations:Row[])=>route.surfaceId==='iris'?'Iris 主会话':
   conversations.find(c=>c.id===route.surfaceId)?.name??'对话';

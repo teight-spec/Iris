@@ -85,7 +85,7 @@ try{
   await expect(editor()).toHaveValue(paper);assert.equal((await snapshot('iris')).draft.attachment.text,original);
   assert.equal(provider.requests.length,0);done('occupied destination preserved two separate drafts and focus');
   stage='connection and first approval';await connectFromDraft('SYNTHETIC-R8-A');await expect(editor()).toHaveValue(paper);
-  await button('发送消息').click();await visitPriceReview(page,provider.requests,mainText);await reviewFromHistory(page,'记下这笔价格',true);
+  seedReviewHistory(db,'iris',140);await button('发送消息').click();await visitPriceReview(page,provider.requests,mainText,{olderReading:true});await reviewFromHistory(page,'记下这笔价格',true);
   await expect.poll(async()=>(await snapshot('prices')).runs[0]?.state).toBe('completed');assert.equal(provider.requests.length,2);
   assert.equal(db.prepare('SELECT amount_minor FROM prices WHERE item=?').get('纸巾').amount_minor,1200);
   assert.ok(!JSON.stringify(provider.requests).includes('雪松页签'));done('save connection -> editable draft -> explicit send -> one approved paper receipt');

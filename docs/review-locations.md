@@ -12,3 +12,8 @@
 - [《深入理解 AI Agent》第七章](https://github.com/bojieli/ai-agent-book/blob/main/book/chapter7.md)区分终态判断与过程检查。这里不只看最终有没有一条价格记录：要先断言查找、浏览和返回都没有付款请求或写入，再检查明确批准后恰有一条。
 - `node --test tests/review-routes.test.mjs` 验证了并行会话、只读角色、逐项批准、同一任务的下一次提议、失效、离开和重开。桌面草稿验收 `scripts/qa-compose.mjs` 中包含从有附件的草稿核对价格、退出返回、不隐式调用模型的用例。
 - 单独用 macOS 的实际生产入口、preload、渲染器和 SQLite，在全新本机测试资料中对比旧版和改动版。380/1120 像素窗口均完成单处、两处、替换提议、批准/拒绝和返回草稿；另一次在核对窗口退出，重开找回原草稿，不发新请求。模型服务是确定性的本地合成服务，未用实付 API、个人数据，也未验证 Windows 画面或发布渠道。
+
+A cross-conversation review also preserves the current older page and the visible
+message on that page. The position is for this detour only, not restart state.
+If the message or page is no longer available, Iris returns to recent messages
+without guessing a replacement.

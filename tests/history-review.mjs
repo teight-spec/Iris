@@ -2,13 +2,13 @@ import {randomUUID} from 'node:crypto';
 import {expect} from '@playwright/test';
 
 // Call only with the acceptance run's freshly created database.
-export function seedReviewHistory(db, conversationId) {
+export function seedReviewHistory(db, conversationId, count=86) {
   const insert = db.prepare(`INSERT INTO messages(id,conversation_id,role,body,status,segment,created_at)
     VALUES(?,?,'system',?,'complete',0,?)`);
   db.exec('BEGIN IMMEDIATE');
   try {
     const at = new Date().toISOString();
-    for (let i = 0; i < 86; i++) insert.run(randomUUID(), conversationId, '合成历史条目 '+i, at);
+    for (let i = 0; i < count; i++) insert.run(randomUUID(), conversationId, '合成历史条目 '+i, at);
     db.exec("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='revision'; COMMIT");
   } catch (error) {
     db.exec('ROLLBACK');
