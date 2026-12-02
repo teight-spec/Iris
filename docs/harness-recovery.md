@@ -40,3 +40,20 @@ node --test tests/mcp-dispatch-phase.test.mjs tests/revision-crash.test.mjs test
 ```
 
 故障测试用独立子进程、临时 SQLite 数据库和合成端点。它们覆盖已收请求但没有回执、已有回执但后续模型流中断、修订时模型再次提出同一操作，以及在发送前改变接收方或来源。结果无法裁决时，界面保留记录供人核对。真实供应商账单、服务端幂等、断电时的存储持久性均需在相应环境验证。
+
+### Same-job handoff checkpoint
+
+`npm run eval -- handoff-recovery` repeats a fictional change handoff in three isolated
+profiles: uninterrupted; restart after seeing the document review and before choosing
+Save as document; and process exit after the external file write but before its receipt
+can be confirmed. Both revisions deliberately have the same attachment name. The
+review must bind R17 (10:30), never mistake the previous 10:00 for the latest input, and
+retain the choice that belongs to the human. Across each path there are two scripted
+provider requests (one old-revision acknowledgment and one current handoff), one Iris
+document, and one export attempt. Restart does not make a request or replay a write.
+A current match against a deliberately selected copy is not retroactive confirmation of
+an interrupted historical receipt.
+
+This is three deterministic scenario checks inside one eval case. The response is scripted;
+the rubric verifies what the reopened app's read APIs expose, not what a live model inferred
+or what a human reviewer noticed. This result is not a pass^k reliability estimate.
