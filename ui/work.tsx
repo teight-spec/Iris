@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {api, command, stateName} from './api';
 import {Avatar, Dialog, ErrorText, Icon} from './components';
+import {usageMoney} from './usage-view';
 import './work.css';
 
 export type WorkArtifact = {id: string; filename: string; current: boolean; reason?: string};
@@ -106,7 +107,7 @@ export function WorkContinuity({work, onOpenArtifact, onOpenExecution, outcome, 
         setReviewOpen(false);
         setNotice(staged?'修订已保存在本机，连接模型后仍需核对并主动开始。':'已建立新的执行版本，旧请求没有重发。');
         void Promise.resolve().then(onChanged).catch(() => setNotice('新的执行版本已建立，界面尚未刷新。请稍后重新查看任务。'));
-      }}/ >}
+      }}/>}
   </section>;
 }
 
@@ -215,9 +216,12 @@ export function ActiveWorkRevision({work,close,onChanged,onConfigure}:{work:Work
 
 function RecoveryCheck({recovery:r,selected,disabled,toggle}:{recovery:RecoveryReview;selected:string[];disabled:boolean;toggle:(id:string)=>void}) {
   const labels:Record<RecoveryReceipt['state'],string>={returned:'已返回',error:'返回错误',unknown:'结果未知',not_sent:'确认未发送',denied:'已拒绝',unverified:'待核实'};
+  const heldEstimate = typeof r.heldMicroYuan === 'number' && Number.isFinite(r.heldMicroYuan) && r.heldMicroYuan >= 0
+    ? usageMoney(Math.round(r.heldMicroYuan))
+    : '待核实';
   return <section className="work-recovery" aria-label="恢复核对"><h3>恢复核对</h3>
     <p className="work-recovery-counts">已撤销批准 {r.revoked} 项 · 已存成果 {r.saved} 份 · 确认未发送 {r.notSent} 次</p>
-    <p className="work-recovery-counts">模型请求：已报用量 {r.settled} 次 · 待核实 {r.unknown} 次 · 保守占额 ¥{(r.heldMicroYuan/1000000).toFixed(4)}</p>
+    <p className="work-recovery-counts">模型请求：已报用量 {r.settled} 次 · 待核实 {r.unknown} 次 · 保守占额 {heldEstimate}</p>
     <p className="work-recovery-note">已返回和结果未知的旧工具调用都不会重发。本次最多可附上三份回执原文。</p>
     {(!r.complete||r.omitted>0)&&<p className="work-recovery-note">恢复记录未完整展示{r.omitted>0?' · 另有 '+r.omitted+' 项未展示':''}。</p>}
     {!!r.remote.length&&<ul className="work-recovery-receipts">{r.remote.map((receipt,index)=>{

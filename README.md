@@ -10,7 +10,7 @@ Use **我的对话 → 新建** to keep two projects apart. Each conversation ha
 
 When another conversation needs a decision, **待核对** takes you to the original proposal and back to your draft. Visiting never approves it or contacts a model. [Review routing and checks](docs/review-locations.md).
 
-R8 keeps an unsent request and its selected text file together on this Mac. A draft can move between Iris and the price conversation when the destination is empty. Reopening returns to the last writing conversation. If an input exceeds the connection’s context or budget, the draft stays editable. Saving a connection returns to the draft for explicit sending.
+Iris keeps an unsent request and its selected text file together on this Mac. A draft can move between Iris and the price conversation when the destination is empty. Reopening returns to the last writing conversation. If an input exceeds the connection’s context or budget, the draft stays editable. Saving a connection returns to the draft for explicit sending.
 
 In the price conversation, record a purchase with one-time approval, then ask about a product or shop. Open the lookup reply’s evidence to see the prices supplied to that request. Earlier replies show subsequent corrections and hide withdrawn receipt details. [Price-recall design and acceptance criteria](docs/price-recall.md)
 
@@ -18,7 +18,7 @@ Save a task’s Markdown ledger from its execution record. It shows the service�
 
 While reading earlier messages, you can review current approvals without losing your place. On revision, Iris shows which actions returned, which were stopped before dispatch, and which still have an unknown result. New approval cannot silently repeat an unresolved remote action. [Recovery behavior and verification](docs/harness-recovery.md)
 
-R7 introduced corrections at the original memory receipt. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
+Memory receipts support corrections at the original source. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
 
 When an older constraint has fallen outside the input window, choose the original user message for a fresh context. Preparing the handoff keeps the draft local. After reopening, the draft can reconnect to the original recipient with explicit consent. You can review the selected words before sending. Iris checks the recipient and source again when you send. [Context handoff](docs/context-handoff.md) · [Reopening a reviewed draft](docs/reopen-and-deliver.md)
 
@@ -32,7 +32,7 @@ Iris connects to OpenAI-compatible Chat Completions endpoints. Settings can chec
 
 In Settings, bind each named room participant to an exact model ID listed by a service on this Mac. Sarah, Eliza, Vesper and Pip remain unavailable until bound individually. A named speaker sends to that binding, checks the model ID on its completion stream and pauses if the binding changes. A local-only room can run without an Iris cloud connection. Iris restricts its connections for these seats to loopback. The local service controls its own upstream routing. Restoring a backup requires binding the seats again.
 
-Run `npm test` for the synthetic core suite and `npm run eval` for the required plain reply, price record, interrupted stream, reopened draft, returned role file and first document journeys. For R8, run `node scripts/qa-compose.mjs dev /tmp/iris-r8-evidence` after building. To test a specific built app, replace `dev` with `package` and append the full path to the bundle. These native checks launch only an isolated fixture and a loopback provider. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
+Run `npm test` for the synthetic core suite and `npm run eval` for the required plain reply, price record, interrupted stream, reopened draft, returned role file and first document journeys. For compose window checks, run `node scripts/qa-compose.mjs dev /tmp/iris-qa-evidence` after building. To test a specific built app, replace `dev` with `package` and append the full path to the bundle. These native checks launch only an isolated fixture and a loopback provider. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
 
 ## Package and release checks on macOS
 
@@ -42,10 +42,6 @@ The standard runtime must pass its signature, version and architecture checks. T
 
 A local ad hoc package verifies the installed code path on a test Mac. Consumer distribution still requires a properly signed and notarized deliverable, a clean installation test and a real provider acceptance run. [Mac release gates](docs/mac-release-gate.md)
 
-## Build provenance
-
-The R8 baseline is Apple Silicon build `20261129.2`, version `1.0.0-compose.8`. Its predecessor was R7, build `20261129.1`. The archived record below describes that predecessor. [R7 build record](BUILD_PROVENANCE.md)
-
 ## Licensing
 
-No project-wide open-source license has been selected or granted by this snapshot. Third-party dependencies retain their own licenses; none of their implementation code is vendored here. Publication and project licensing are separate owner decisions.
+No project-wide open-source license has been selected or granted by this repository. Third-party dependencies retain their own licenses; none of their implementation code is vendored here. Publication and project licensing are separate owner decisions.

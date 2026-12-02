@@ -2,8 +2,6 @@ export type PosterThemeId = 'morning' | 'warm' | 'midnight';
 
 export interface PosterThemeSpec {
   id: PosterThemeId;
-  name: string;
-  tagline: string;
   bgTop: string;
   bgBottom: string;
   cardBg: string;
@@ -21,8 +19,6 @@ export interface PosterThemeSpec {
 export const POSTER_THEMES: Record<PosterThemeId, PosterThemeSpec> = {
   morning: {
     id: 'morning',
-    name: '晨蓝典藏',
-    tagline: '静谧蓝白 · 书卷秩序',
     bgTop: '#eef2fb',
     bgBottom: '#f9f8fc',
     cardBg: '#ffffff',
@@ -38,8 +34,6 @@ export const POSTER_THEMES: Record<PosterThemeId, PosterThemeSpec> = {
   },
   warm: {
     id: 'warm',
-    name: '暖纸手札',
-    tagline: '温润米纸 · 陶土印记',
     bgTop: '#f4ebdc',
     bgBottom: '#faf6ee',
     cardBg: '#fffdf8',
@@ -55,8 +49,6 @@ export const POSTER_THEMES: Record<PosterThemeId, PosterThemeSpec> = {
   },
   midnight: {
     id: 'midnight',
-    name: '静夜黑金',
-    tagline: '曜石深蓝 · 鎏金微光',
     bgTop: '#0d1018',
     bgBottom: '#161b29',
     cardBg: '#181e2d',
@@ -226,7 +218,7 @@ export function markdownToPosterSections(markdown: string, maxChars = 2400): Pos
   if (truncated) {
     sections.push({
       meta: '节选提示',
-      body: '原文较长，海报已自动收录核心摘要。完整内容保存在 Iris 本机成果库中。',
+      body: '原文较长，此处仅展示节选。完整原文保留在原位置。',
       accent: true,
     });
   }
@@ -487,7 +479,7 @@ export function renderPosterToCanvas(
     }
     if (sec.bodyLines.length) {
       ctx.font = bodyFont;
-      ctx.fillStyle = sec.accent ? theme.ink : theme.ink;
+      ctx.fillStyle = theme.ink;
       for (const bLine of sec.bodyLines) {
         if (bLine) ctx.fillText(bLine, textX, cursorY);
         cursorY += 34;

@@ -26,7 +26,7 @@
 
 李博杰书中第二章的压缩示例提示了一个具体风险：摘要器先限制输入长度，即便提示要求保留全部条件，后面的约束也可能根本没进模型。Iris 据此给精确数量、交货日和否定句提供逐条选择的无额外模型调用路径。[压缩示例](https://github.com/bojieli/ai-agent-book/blob/b8cdc9c0470836bb1e78514baeb52d831597a6ef/chapter2/context-compression/compression_strategies.py)
 
-Codex 在重建历史时保留用户输入结构，Pi 在压缩时单列约束并检查输出是否被截断。Iris 将出处、完整原文和接收方分开核验。Claude Code 和 OpenCode 的官方说明也描述了压缩带来的信息损失。本轮阅读官方资料与公开源码，运行的是 Iris 自身的合成测试。[Codex](https://github.com/openai/codex/blob/2c2a945de223ebb8467da856e97b0f42f5f2a88d/codex-rs/core/src/compact.rs) · [Pi](https://github.com/earendil-works/pi/blob/fb0fe823539f6d04850f6e34748c01f01f212e1f/packages/coding-agent/src/core/compaction/compaction.ts) · [Claude Code](https://code.claude.com/docs/en/how-claude-code-works) · [OpenCode](https://opencode.ai/docs/compaction/)
+Codex 在重建历史时保留用户输入结构，Pi 在压缩时单列约束并检查输出是否被截断。Iris 将出处、完整原文和接收方分开核验。Claude Code 和 OpenCode 的官方说明也描述了压缩带来的信息损失。以上设计参考公开资料与源码，验证均基于 Iris 自身的合成测试。[Codex](https://github.com/openai/codex/blob/2c2a945de223ebb8467da856e97b0f42f5f2a88d/codex-rs/core/src/compact.rs) · [Pi](https://github.com/earendil-works/pi/blob/fb0fe823539f6d04850f6e34748c01f01f212e1f/packages/coding-agent/src/core/compaction/compaction.ts) · [Claude Code](https://code.claude.com/docs/en/how-claude-code-works) · [OpenCode](https://opencode.ai/docs/compaction/)
 
 Iris 以 `deepseek-flash` 为主要验收协议。相同接收方的连续工具回合继续使用受限的驻内存回续数据；主动建立新段从新的用户输入开始。思考字段不会成为可选择的原话、长期记忆或导出材料。[DeepSeek Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)
 

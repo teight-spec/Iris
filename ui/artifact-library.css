@@ -5,7 +5,7 @@
   width: 100%; min-width: 0; min-height: 36px;
   padding: 6px 10px; box-sizing: border-box;
   border: 1px solid var(--rule); border-radius: 7px;
-  color: var(--ink); background: #fff; font: inherit; font-size: 13px;
+  color: var(--ink); background: var(--panel); font: inherit; font-size: 13px;
 }
 .file-library .result-row {width: 100%; text-align: left;}
 .file-library .result-row span {min-width: 0; flex: 1; overflow-wrap: anywhere;}

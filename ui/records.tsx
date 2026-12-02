@@ -2,8 +2,10 @@ import {usageCount,measuredNumber,RequestMeterDetails} from './usage-view';
 import React, {useEffect, useLayoutEffect, useState, useRef} from 'react';
 import {api, command, Row, stateName} from './api';
 import {Dialog, ErrorText, Icon} from './components';
+import {CacheUsage, type RecordSelection} from './record-inline';
 
-export type RecordSelection = {kind:'reply'|'memory'|'task'; id:string; cid:string};
+export {MemorySlip, CacheUsage, type RecordSelection} from './record-inline';
+
 const when = (value?:string) => value ? new Date(value).toLocaleString('zh-CN',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
 const timeOnly = (value:string) => new Date(value).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
 const states: Record<string,string> = {current:'当前记录',updated:'已有更正',withdrawn:'已撤回，仍可查',unknown:'版本待核实'};
@@ -11,17 +13,6 @@ const operations: Record<string,string> = {pending:'等待确认', approved:'已
   revoked:'授权失效 · 未执行', approved_remote:'已批准 · 等待发送', remote_preparing:'正在连接 · 工具调用尚未发出', remote_not_sent:'已批准 · 未发送',
   remote_claimed:'已发起 · 等待回执', remote_unknown:'结果未知'};
 const requests: Record<string,string> = {claimed:'等待回执',reserved:'已预留',not_sent:'未发送',unknown:'用量未知'};
-
-export function MemorySlip({message,onOpen}:{message:Row;onOpen:()=>void}) {
-  const state = message.memoryState ?? 'unknown';
-  return <button type="button" className={'memory-slip '+state} onClick={onOpen}
-    aria-label={'查看记忆记录 · '+(state==='withdrawn'?'已撤回，仍可查':message.attachment.body)}>
-    <span className="slip-mark"><Icon name="memory" size={17}/></span>
-    <span className="slip-content"><small>{states[state]}{message.recordedRevision?' · 第 '+message.recordedRevision+' 版':''}</small>
-      <strong>{state==='withdrawn'?'这条记忆已撤回，原聊天仍可查':message.attachment.body}</strong></span>
-    <Icon name="chevron" size={14}/>
-  </button>;
-}
 
 type RecordProps = {selection:RecordSelection; revision?:string; close:()=>void; changed:()=>Promise<void>};
 
@@ -246,11 +237,4 @@ function PriceEvidenceDetails({value}:{value?:PriceEvidenceValue}) {
     {(value.brand||value.spec)&&<p className="price-evidence-description">{[value.brand,value.spec].filter(Boolean).join(' · ')}</p>}
     <p className="price-evidence-description">{quantityKnown?'数量 '+value.quantity+(value.unit?' '+value.unit:''):'数量未记录'}{value.date?' · 购买日期 '+value.date:''}</p>
   </div>;
-}
-
-export function CacheUsage({cache,show}:{cache?:{hit?:number;miss?:number}|null;show:boolean}) {
-  if(!show)return null;
-  const count=(value?:number)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value.toLocaleString()+' token':'未报';
-  const reported=cache&&(Number.isSafeInteger(cache.hit)&&Number(cache.hit)>=0||Number.isSafeInteger(cache.miss)&&Number(cache.miss)>=0);
-  return <p className="record-caption cache-usage">{reported?'输入缓存 · 命中 '+count(cache?.hit)+' / 未命中 '+count(cache?.miss):'缓存明细未报'}</p>;
 }

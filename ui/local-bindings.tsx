@@ -20,6 +20,7 @@ export function LocalBindings({changed}: {changed: () => void}) {
     <h3>具名本机模型</h3>
     <p className="footnote">每个名字分别绑定模型。核验只检查指定的本机服务，不生成回复；不会安装模型。绑定不改变 Iris 主聊的连接。</p>
     {loading && <p role="status">正在读取本机绑定…</p>}
+    {!loading && !error && !bindings.length && <p className="footnote">暂无可绑定的具名本机模型。</p>}
     {bindings.map(binding => <Binding key={binding.identityId} binding={binding} saved={async () => {await reload();changed();}}/>)}
     <ErrorText>{error}</ErrorText>
   </section>;

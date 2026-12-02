@@ -12,15 +12,15 @@
   margin-bottom: 15px;
   min-width: 0;
 }
-.role-return-review h3 {font-size: 13px;}
+.role-return-review h3 { font-size: 13px; }
 .return-source p, .return-receiver p {
   font-size: 12px;
   line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.return-source details {font-size: 12px; margin: 9px 0;}
-.return-source summary {min-height: 30px; cursor: pointer;}
+.return-source details { font-size: 12px; margin: 9px 0; }
+.return-source summary { min-height: 32px; line-height: 32px; cursor: pointer; }
 .return-source pre {
   max-height: 30dvh;
   padding: 12px;
@@ -29,15 +29,21 @@
   overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 1.8;
-  background: #f5f6fa;
+  background: var(--wash);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
 }
-.return-receiver {margin-top: 18px;}
-.return-receiver strong {font-size: 13px; overflow-wrap: anywhere;}
-.return-boundary, .return-status {font-size: 12px; line-height: 1.8; color: var(--quiet);}
-.role-return-review footer {display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 20px;}
-.return-origin {font-size: 12px; line-height: 1.8; margin: 14px 0; overflow-wrap: anywhere;}
-.return-origin button {font-size: 12px; margin-left: 8px; min-height: 32px;}
-@media(max-width:520px) {
-  .role-return-review {padding: 18px;}
-  .role-return-review footer button {min-height: 38px;}
+.return-receiver { margin-top: 18px; }
+.return-receiver strong { font-size: 13px; overflow-wrap: anywhere; }
+.return-boundary, .return-status { font-size: 12px; line-height: 1.8; color: var(--quiet); }
+.role-return-review footer { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+.return-origin { font-size: 12px; line-height: 1.8; margin: 14px 0; overflow-wrap: anywhere; }
+.return-origin button { font-size: 12px; margin-left: 8px; min-height: 32px; }
+
+@media (max-width: 760px) {
+  .role-return-review footer button { min-height: 44px; }
+}
+@media (max-width: 520px) {
+  .role-return-review { padding: 18px; }
 }

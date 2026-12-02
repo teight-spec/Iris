@@ -1,125 +1,137 @@
-.context-handoff-dialog{
-  width:min(620px,calc(100vw - 30px));
-  max-height:calc(100dvh - 30px);
-  overflow:auto
+.context-handoff-dialog {
+  width: min(620px, calc(100vw - 30px));
+  max-height: calc(100dvh - 30px);
+  overflow: auto;
 }
-.handoff-receiver{
-  font-size:13px;
-  line-height:1.8;
-  overflow-wrap:anywhere
+.handoff-receiver {
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
 }
-.handoff-receiver small{
-  display:block;
-  color:#60738b
+.handoff-receiver small {
+  display: block;
+  color: var(--quiet);
 }
-.handoff-boundary,.handoff-count{
-  font-size:12px;
-  line-height:1.8;
-  color:#526985
+.handoff-boundary, .handoff-count {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--quiet);
 }
-.handoff-candidates{
-  max-height:38dvh;
-  overflow:auto;
-  overscroll-behavior:contain;
-  margin:10px 0
+.handoff-candidates {
+  max-height: 38dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 10px 0;
 }
-.context-handoff-dialog label.handoff-candidate{
-  display:flex;
-  gap:10px;
-  align-items:flex-start;
-  padding:13px 2px;
-  margin:0;
-  border-bottom:1px solid #e2e7ef;
-  line-height:1.8
+.context-handoff-dialog label.handoff-candidate {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 13px 2px;
+  margin: 0;
+  border-bottom: 1px solid var(--rule);
+  line-height: 1.8;
 }
-.handoff-candidate input{
-  flex-shrink:0;
-  margin-top:5px
+.handoff-candidate input {
+  flex-shrink: 0;
+  margin-top: 5px;
 }
-.handoff-candidate>span{
-  min-width:0;
-  white-space:pre-wrap;
-  overflow-wrap:anywhere
+.handoff-candidate > span {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.handoff-candidate time{
-  display:block;
-  font-size:11px;
-  color:#60738b
+.handoff-candidate time {
+  display: block;
+  font-size: 11px;
+  color: var(--quiet);
 }
-.context-handoff-dialog footer{
-  display:flex;
-  justify-content:flex-end;
-  gap:9px;
-  flex-wrap:wrap;
-  margin-top:18px
+.context-handoff-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-top: 18px;
 }
-.handoff-selected{
-  font-size:12px;
-  margin:8px 0
+.handoff-selected {
+  font-size: 12px;
+  margin: 8px 0;
 }
-.handoff-selected p,.handoff-composer p{
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  font-size:12px;
-  line-height:1.8
+.handoff-selected p, .handoff-composer p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.8;
 }
-.handoff-selected button{
-  font-size:11px;
-  min-height:30px
+.handoff-selected button {
+  font-size: 11px;
+  min-height: 32px;
 }
-.handoff-composer{
-  border-bottom:1px solid #e2e7ef;
-  margin:0 0 10px;
-  padding:0 0 9px;
-  display:flex;
-  gap:10px;
-  align-items:flex-start
+.handoff-composer {
+  border-bottom: 1px solid var(--rule);
+  margin: 0 0 10px;
+  padding: 0 0 9px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
 }
-.handoff-composer details{
-  min-width:0;
-  flex:1;
-  font-size:12px
+.handoff-composer details {
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
 }
-.handoff-composer summary{
-  min-height:30px;
-  cursor:pointer
+.handoff-composer summary {
+  min-height: 32px;
+  line-height: 32px;
+  cursor: pointer;
 }
-.handoff-composer small{
-  font-size:11px;
-  color:#60738b
+.handoff-composer small {
+  font-size: 11px;
+  color: var(--quiet);
 }
-.handoff-actions button{
-  font-size:11px;
-  min-height:30px;
-  flex-shrink:0
+.handoff-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
 }
-@media(max-width:520px){
-  .context-handoff-dialog{
-    padding:18px
-  }
-  .handoff-composer{
-    flex-wrap:wrap
-  }
-  .handoff-composer details{
-    flex-basis:100%
-  }
+.handoff-actions button {
+  font-size: 11px;
+  min-height: 32px;
+  flex-shrink: 0;
 }
+.handoff-actions .handoff-reconnect {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+}
+.reconnect-dialog {
+  width: min(470px, calc(100vw - 30px));
+  max-height: calc(100dvh - 30px);
+  overflow: auto;
+}
+.reconnect-dialog form { display: grid; gap: 16px; }
+.reconnect-recipient { display: grid; gap: 4px; border-inline-start: 2px solid var(--accent); padding-inline-start: 12px; }
+.reconnect-recipient span, .reconnect-key small, .reconnect-scope small { font-size: 12px; color: var(--quiet); }
+.reconnect-recipient strong { font-size: 17px; line-height: 1.5; }
+.reconnect-recipient code { font-size: 12px; color: var(--quiet); overflow-wrap: anywhere; }
+.reconnect-note { margin: 0; font-size: 13px; line-height: 1.7; }
+.reconnect-dialog label.reconnect-key { display: block; margin: 0; }
+.reconnect-key input { display: block; width: 100%; margin-top: 6px; }
+.reconnect-dialog .check { display: flex; align-items: center; gap: 8px; margin: 0; }
+.reconnect-scope small { display: block; margin: 5px 0 0 22px; line-height: 1.6; }
+.reconnect-dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 
-.handoff-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
-.handoff-actions .handoff-reconnect{color:#503d88;border-color:#cdc2e2}
-.reconnect-dialog{width:min(470px,calc(100vw - 30px));max-height:calc(100dvh - 30px);overflow:auto}
-.reconnect-dialog form{display:grid;gap:16px}
-.reconnect-recipient{display:grid;gap:4px;border-inline-start:2px solid #b3a1ce;padding-inline-start:12px}
-.reconnect-recipient span,.reconnect-key small,.reconnect-scope small{font-size:12px;color:#526079}
-.reconnect-recipient strong{font-size:17px;line-height:1.5}
-.reconnect-recipient code{font-size:12px;color:#525a6c;overflow-wrap:anywhere}
-.reconnect-note{margin:0;font-size:13px;line-height:1.7}
-.reconnect-dialog label.reconnect-key{display:block;margin:0}
-.reconnect-key input{display:block;width:100%;margin-top:6px}
-.reconnect-dialog .check{display:flex;align-items:center;gap:8px;margin:0}
-.reconnect-scope small{display:block;margin:5px 0 0 22px;line-height:1.6}
-.reconnect-dialog footer{display:flex;justify-content:flex-end;gap:8px}
-@media(max-width:500px){
-  .handoff-composer:has(.handoff-reconnect){display:grid;gap:4px}
-  .handoff-actions{justify-content:flex-start}
+@media (max-width: 760px) {
+  .context-handoff-dialog footer button,
+  .reconnect-dialog footer button { min-height: 44px; }
+}
+@media (max-width: 520px) {
+  .context-handoff-dialog { padding: 18px; }
+  .handoff-composer { flex-wrap: wrap; }
+  .handoff-composer details { flex-basis: 100%; }
+}
+@media (max-width: 500px) {
+  .handoff-composer:has(.handoff-reconnect) { display: grid; gap: 4px; }
+  .handoff-actions { justify-content: flex-start; }
 }
