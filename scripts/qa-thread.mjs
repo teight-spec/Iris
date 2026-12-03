@@ -8,7 +8,12 @@ import {startThreadProvider} from '../tests/thread-provider.mjs';
 import {startMCP} from '../tests/mcp-fixture.mjs';
 
 const require=createRequire(import.meta.url);
-const packaged=process.argv.includes('--package'), prefix=packaged?'R8-history-app':'R8-history-native';
+const pkgVersion=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
+const packageArgIndex=process.argv.indexOf('--package');
+const packaged=packageArgIndex!==-1;
+const appDir=packaged?process.argv[packageArgIndex+1]:null;
+if(packaged&&(!appDir||appDir.startsWith('-')))throw Error('Pass the absolute Iris.app bundle path after --package');
+const prefix=packaged?'history-app':'history-native';
 const root=mkdtempSync(join(tmpdir(),'iris-r8-history-'));
 const provider=await startThreadProvider(), mcp=await startMCP({delay:30000});
 const report={entry:packaged?'packaged Mac app':'Electron main entry',provider:'synthetic HTTP/SSE loopback',passed:[],failed:[],screens:[],viewports:[],pageErrors:[]};
@@ -27,13 +32,12 @@ const connected=async (model,first=false,continueCurrent=false)=>{
   await page.keyboard.press('Escape');assert.equal(provider.requests.length,calls);
 };
 async function launch(){
-  const appDir=packaged?JSON.parse(readFileSync('deliverables/package-receipt-R8.json','utf8')).path:null;
   app=await electron.launch({executablePath:packaged?join(appDir,'Contents/MacOS/Electron'):require('electron'),
     args:packaged?[]:[resolve('electron/main.cjs')],env:{...process.env,IRIS_NEXT_DATA_DIR:root,IRIS_NEXT_FIXTURE:'synthetic-local-only'},timeout:45000});
   page=await app.firstWindow();page.on('pageerror',e=>report.pageErrors.push(e.message));
   await page.getByRole('textbox',{name:'给 Iris 的消息'}).waitFor();
   const metadata=await app.evaluate(({app})=>({version:app.getVersion(),path:app.getAppPath(),arch:process.arch,store:app.getPath('userData')}));
-  if(packaged){assert.equal(metadata.version,'1.0.0-compose.8');assert.equal(realpathSync(metadata.path),realpathSync(join(appDir,'Contents/Resources/app')),'exact launched bundle');}
+  if(packaged){assert.equal(metadata.version,pkgVersion);assert.equal(realpathSync(metadata.path),realpathSync(join(appDir,'Contents/Resources/app')),'exact launched bundle');}
   assert.equal(realpathSync(metadata.store),realpathSync(join(root,'electron')),'isolated app userData');assert.equal(metadata.arch,'arm64');
   report.app={version:metadata.version,arm64:true,isolated:true};
 }

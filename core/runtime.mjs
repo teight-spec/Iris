@@ -319,7 +319,15 @@ export class Runtime{
  const timeout=setTimeout(()=>controller.abort(),120000);
  assistantText='';assistantBytes=0;
  assistantId=this.store.message(r.conversation_id,'assistant','',{runId,status:'streaming',requestId:currentRequest,memoryRefs:state.memoryRefs,priceRefs:state.priceRefs});
- let usage=null,wireAssistant=null,calls=[],done=false,lastEmit=0;
+ let usage=null,wireAssistant=null,calls=[],done=false,lastEmit=0,textDirty=false;
+ const flushStreamText=()=>{
+   if(!textDirty||!assistantId||this.store.closed)return;
+   this.store.tx(()=>{
+     this.store.run('UPDATE messages SET body=? WHERE id=?',assistantText,assistantId);
+     this.store.bump();
+   });
+   textDirty=false;
+ };
  this.store.tx(()=>{
    this.guard(runId);
    if(returnFinishMeta(this.store,r.id))returnFinishContext(this.store,r,profile,{fixture:this.fixture,connected:!!this.connected});
@@ -348,14 +356,22 @@ export class Runtime{
        assistantBytes+=Buffer.byteLength(event.text);
        if(assistantBytes>200000)fail('OUTPUT_LIMIT','输出超过本机字节上限');
        assistantText+=event.text;
-       this.store.run('UPDATE messages SET body=? WHERE id=?',assistantText,assistantId);
-       this.store.bump();
-       if(Date.now()-lastEmit>45){this.changed();lastEmit=Date.now();}
+       textDirty=true;
+       const now=Date.now();
+       if(now-lastEmit>45){
+         flushStreamText();
+         this.changed();
+         lastEmit=now;
+       }
      }else if(event.type==='usage')usage=event;
      else if(event.type==='tool')calls.push(event);
      else if(event.type==='done')done=true;
    }
- }finally{clearTimeout(timeout);this.controllers.delete(runId);}
+ }finally{
+   clearTimeout(timeout);
+   this.controllers.delete(runId);
+   try{flushStreamText();}catch{}
+ }
  this.guard(runId);
  if(usage&&(usage.input>ctx.inputBound||usage.output>profile.outputTokens))fail('USAGE_ENVELOPE','服务用量超出声明范围，费用保留待核实，未执行工具');
  if(!done)fail('PROVIDER_INTERRUPTED','服务未完整结束');
@@ -367,7 +383,7 @@ export class Runtime{
      const cost=Math.ceil(usage.input*profile.inputPrice+usage.output*profile.outputPrice);
      this.store.run("UPDATE requests SET state='settled',input_tokens=?,output_tokens=?,cost=? WHERE id=?",usage.input,usage.output,cost,request);
    }else this.store.run("UPDATE requests SET state='unknown' WHERE id=?",request);
-   this.store.run('UPDATE messages SET status=?,memory_refs=?,price_refs=? WHERE id=?',calls.length&&!assistantText?'tool_call':'complete',
+   this.store.run('UPDATE messages SET body=?,status=?,memory_refs=?,price_refs=? WHERE id=?',assistantText,calls.length&&!assistantText?'tool_call':'complete',
      json(state.memoryRefs),json(state.priceRefs),assistantId);
    const hasCache=flash&&usage&&[usage.cacheHit,usage.cacheMiss].every(n=>Number.isSafeInteger(n)&&n>=0)&&
      usage.cacheHit+usage.cacheMiss===usage.input;
@@ -487,7 +503,37 @@ export class Runtime{
    return {forgotten:true,sourceRetainedInUserHistory:true,physicalErasure:false,stopped};
  }
  if(name==='record_price'){const pid=id();this.store.run('INSERT INTO prices VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',pid,text(args.item,200),args.brand??null,args.spec??null,Math.round(args.amount*100),args.currency,args.date??null,args.quantity??null,args.unit??null,args.channel??null,source.id,1,'active',time(),json(Object.fromEntries(Object.keys(args).map(key=>[key,{sourceId:source.id,basis:'user_confirmed_tool_argument'}]))));const value=this.store.get('SELECT * FROM prices WHERE id=?',pid);this.priceReceipt(r,value);return {recordId:pid,revision:1,quantityKnown:args.quantity!==undefined,sourceId:source.id};}
- if(name==='correct_price'||name==='delete_price'){const old=this.store.get("SELECT * FROM prices WHERE id=? AND state='active'",args.recordId);if(!old||old.revision!==args.expectedRevision)fail('PRICE_STALE','价格记录已改变');this.store.run('INSERT OR IGNORE INTO suppressed VALUES(?,?,?)',old.source_id,'price_revised',time());if(name==='delete_price'){for(const a of this.store.all("SELECT * FROM actions WHERE type IN('record_price','correct_price') AND result IS NOT NULL")){if(parse(a.result)?.recordId===old.id)this.store.run('UPDATE actions SET args=?,result=? WHERE id=?',json({redacted:true}),json({recordId:old.id,deleted:true}),a.id);}this.store.run("UPDATE prices SET item='',brand=NULL,spec=NULL,amount_minor=0,currency='',date=NULL,quantity=NULL,unit=NULL,channel=NULL,state='deleted',revision=revision+1 WHERE id=?",old.id);}else{const next={...old,...args};this.store.run('UPDATE prices SET item=?,amount_minor=?,currency=?,date=?,quantity=?,unit=?,channel=?,source_id=?,revision=revision+1 WHERE id=?',next.item,args.amount!==undefined?Math.round(args.amount*100):old.amount_minor,next.currency,next.date,next.quantity,next.unit,next.channel,source.id,old.id);const sources={...parse(old.field_sources),...Object.fromEntries(Object.keys(args).filter(key=>!['current','recordId','expectedRevision'].includes(key)).map(key=>[key,{sourceId:source.id,basis:'user_confirmed_tool_argument'}]))};this.store.run('UPDATE prices SET field_sources=? WHERE id=?',json(sources),old.id);this.priceReceipt(r,this.store.get('SELECT * FROM prices WHERE id=?',old.id));}for(const cid of ['iris','prices'])this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);const scopes=new Set(['iris','prices']);for(const msg of this.store.all('SELECT conversation_id,price_refs FROM messages'))if(parse(msg.price_refs).some(x=>(x.id??x)===old.id))scopes.add(msg.conversation_id);for(const cid of scopes)if(!['iris','prices'].includes(cid))this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);const stopped=this.invalidate([...scopes],r.id);return {recordId:old.id,revision:old.revision+1,deleted:name==='delete_price',originalChatRetained:true,stopped};}
+ if(name==='correct_price'||name==='delete_price'){
+   const old=this.store.get("SELECT * FROM prices WHERE id=? AND state='active'",args.recordId);
+   if(!old||old.revision!==args.expectedRevision)fail('PRICE_STALE','价格记录已改变');
+   this.store.run('INSERT OR IGNORE INTO suppressed VALUES(?,?,?)',old.source_id,'price_revised',time());
+   if(name==='delete_price'){
+     this.store.run(
+       `UPDATE actions SET args=?,result=? WHERE type IN('record_price','correct_price')
+         AND json_valid(result) AND json_extract(result,'$.recordId')=?`,
+       json({redacted:true}),
+       json({recordId:old.id,deleted:true}),
+       old.id,
+     );
+     this.store.run("UPDATE prices SET item='',brand=NULL,spec=NULL,amount_minor=0,currency='',date=NULL,quantity=NULL,unit=NULL,channel=NULL,state='deleted',revision=revision+1 WHERE id=?",old.id);
+   }else{
+     const next={...old,...args};
+     this.store.run('UPDATE prices SET item=?,amount_minor=?,currency=?,date=?,quantity=?,unit=?,channel=?,source_id=?,revision=revision+1 WHERE id=?',next.item,args.amount!==undefined?Math.round(args.amount*100):old.amount_minor,next.currency,next.date,next.quantity,next.unit,next.channel,source.id,old.id);
+     const sources={...parse(old.field_sources),...Object.fromEntries(Object.keys(args).filter(key=>!['current','recordId','expectedRevision'].includes(key)).map(key=>[key,{sourceId:source.id,basis:'user_confirmed_tool_argument'}]))};
+     this.store.run('UPDATE prices SET field_sources=? WHERE id=?',json(sources),old.id);
+     this.priceReceipt(r,this.store.get('SELECT * FROM prices WHERE id=?',old.id));
+   }
+   const scopes=new Set(['iris','prices']);
+   const linked=this.store.all(
+     `SELECT DISTINCT m.conversation_id FROM messages m, json_each(m.price_refs) ref
+       WHERE CASE WHEN ref.type='object' THEN json_extract(ref.value,'$.id') ELSE ref.value END=?`,
+     old.id,
+   );
+   for(const row of linked)scopes.add(row.conversation_id);
+   for(const cid of scopes)this.store.run('UPDATE conversations SET epoch=epoch+1 WHERE id=?',cid);
+   const stopped=this.invalidate([...scopes],r.id);
+   return {recordId:old.id,revision:old.revision+1,deleted:name==='delete_price',originalChatRetained:true,stopped};
+ }
  fail('TOOL_UNSUPPORTED','工具没有实现');}
  invalidate(scopes,except,{deferContinuation=false}={}) {
    const stopped=new Set();
@@ -596,6 +642,29 @@ export class Runtime{
      lastReported:last?.state==='settled'?{inputTokens:last.input_tokens,outputTokens:last.output_tokens,at:last.created_at,...(cache?{cache}:{})}:null,
      lastRequestState:last?.state??null};
  }
- snapshot(cid='iris',revision){const page=this.store.snapshot(cid,revision);return {...page,...(page.activeRuns?{reviewRoutes:pendingReviewRoutes(this.store,page.activeRuns)}:{}),...(page.actions?{actions:page.actions.map(a=>({...a,reviewable:this.reviewable(a)}))}:{}),contextStatus:this.contextStatus(cid),work:(()=>{const w=latestWork(this.store,cid,{fixture:this.fixture});return w?{...w,stagedRevision:revisionDraft(this.store,w.runId)}:null;})(),revisionDrafts:listRevisionDrafts(this.store,cid),runLabels:Object.fromEntries(this.store.all('SELECT id,state FROM runs WHERE conversation_id=? ORDER BY rowid DESC LIMIT 30',cid).flatMap(r=>{const p=this.store.get('SELECT value FROM meta WHERE key=?','synthesis:'+r.id);return p&&['queued','running'].includes(r.state)&&['queued','active'].includes(parse(p.value).state)?[[r.id,'Iris 正在汇成最终成果']]:[];})),demo:!!this.store.get("SELECT key FROM meta WHERE key='synthetic_demo'"),connection:{configured:!!this.profile,connected:!!this.connected,profile:this.profile?{...this.profile}:null,keyPersisted:false},capabilities:{nativeIsolationVerified:false,mcpExecutionEnabled:!!this.mcp,mcpRemoteTextOnly:true,realProviderVerified:false}};}
+  snapshot(cid='iris',revision){
+    const page=this.store.snapshot(cid,revision);
+    const connection={configured:!!this.profile,connected:!!this.connected,profile:this.profile?{...this.profile}:null,keyPersisted:false};
+    const capabilities={nativeIsolationVerified:false,mcpExecutionEnabled:!!this.mcp,mcpRemoteTextOnly:true,realProviderVerified:false};
+    if(page.unchanged)return {...page,connection,capabilities};
+    const work=latestWork(this.store,cid,{fixture:this.fixture});
+    return {
+      ...page,
+      ...(page.activeRuns?{reviewRoutes:pendingReviewRoutes(this.store,page.activeRuns)}:{}),
+      ...(page.actions?{actions:page.actions.map(a=>({...a,reviewable:this.reviewable(a)}))}:{}),
+      contextStatus:this.contextStatus(cid),
+      work:work?{...work,stagedRevision:revisionDraft(this.store,work.runId)}:null,
+      revisionDrafts:listRevisionDrafts(this.store,cid),
+      runLabels:Object.fromEntries(
+        this.store.all('SELECT id,state FROM runs WHERE conversation_id=? ORDER BY rowid DESC LIMIT 30',cid).flatMap(r=>{
+          const p=this.store.readMeta('synthesis:'+r.id);
+          return p&&['queued','running'].includes(r.state)&&['queued','active'].includes(parse(p).state)?[[r.id,'Iris 正在汇成最终成果']]:[];
+        }),
+      ),
+      demo:this.store.readMeta('synthetic_demo')!==null,
+      connection,
+      capabilities,
+    };
+  }
  async close(){if(this.closed)return {closed:true};this.closed=true;this.flashTurns.clear();this.continuations.clear();this.store.tx(()=>{for(const r of this.store.all("SELECT id FROM runs WHERE state NOT IN('completed','failed','cancelled','interrupted')")){this.store.run("UPDATE runs SET state='interrupted',reason='应用关闭，未自动重发',updated_at=? WHERE id=?",time(),r.id);this.store.run("UPDATE actions SET state='revoked' WHERE run_id=? AND state='pending'",r.id);this.store.run("UPDATE actions SET state='remote_not_sent' WHERE run_id=? AND state IN('approved_remote','remote_preparing')",r.id);this.store.run("UPDATE actions SET state='remote_unknown' WHERE run_id=? AND state='remote_claimed'",r.id);this.store.run("UPDATE requests SET state='unknown' WHERE run_id=? AND state='claimed'",r.id);this.store.run("UPDATE requests SET state='not_sent' WHERE run_id=? AND state='reserved'",r.id);}this.store.bump();});for(const c of this.controllers.values())c.abort();let timer;const complete=await Promise.race([Promise.allSettled([...this.tasks.values()]).then(()=>true),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),4000);})]);clearTimeout(timer);if(complete)this.store.close();return {closed:complete,unknownEffectsPreserved:true};}
 }

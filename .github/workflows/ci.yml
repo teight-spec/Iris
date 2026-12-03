@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     # Standard GitHub-hosted public image; no self-hosted execution or publication.
@@ -26,6 +30,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: node --check core/*.mjs electron/*.cjs scripts/*.mjs
       - run: npm test
       - run: npm run eval
       - run: npm run build

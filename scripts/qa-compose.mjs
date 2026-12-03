@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {startComposeFixture} from '../tests/compose-provider.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
+const pkgVersion=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const [, ,mode,outputDir,appPath]=process.argv;
 if(!['dev','package'].includes(mode)||!outputDir||(mode==='package'&&!appPath))throw Error('Expected dev|package, evidence folder and optional exact bundle');
 const out=resolve(outputDir),bundle=appPath&&realpathSync(appPath),data=mkdtempSync(join(tmpdir(),'iris-r8-synthetic-'));
@@ -33,7 +34,7 @@ async function launch(){
   page=await app.firstWindow();page.setDefaultTimeout(8000);
   await expect(editor()).toBeEnabled({timeout:12000});
   const info=await app.evaluate(({app,BrowserWindow})=>{BrowserWindow.getAllWindows()[0].setContentSize(1120,760);return {path:app.getAppPath(),version:app.getVersion(),data:app.getPath('userData')};});
-  if(bundle){assert.equal(realpathSync(info.path),realpathSync(join(bundle,'Contents/Resources/app')));assert.equal(info.version,'1.0.0-compose.8');}
+  if(bundle){assert.equal(realpathSync(info.path),realpathSync(join(bundle,'Contents/Resources/app')));assert.equal(info.version,pkgVersion);}
   assert.equal(realpathSync(info.data),realpathSync(join(data,'electron')));
   log.launches.push({version:info.version,exactData:true,exactApp:bundle?true:null});
 }

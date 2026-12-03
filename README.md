@@ -1,47 +1,94 @@
 # Iris
 
-Iris is a chat-first desktop assistant. A conversation can lead to a task, a scoped handoff to a named role, or an attachment for the user to review. Each model reply has a local record of the connection and source facts used at the time.
+Iris is a local-first desktop assistant built on Electron, React, and Node's built-in SQLite (`node:sqlite`). Conversations can stay as plain chat, turn into scoped delegations to named roles, produce locally verified files, or record structured personal data — with every model request, approval, memory reference, and cost boundary stored locally on disk.
 
-A first client meeting can go from a text attachment to a locally saved document in one successful model request. Settings offers an explicit DeepSeek connection preset with editable dated CNY estimates. If a first request fails before any reply or tool work, Iris can show the exact input, selected attachment, outstanding cost estimate and recipient for a single text-only retry. A completed plain reply can be saved under a reviewed filename without another provider call. The saved file links back to its source on this Mac. [Design and acceptance journeys](docs/first-use-document.md)
+## Core Guarantees
 
-When a first request fails, Iris distinguishes a rejected key from a missing model or endpoint. Connection review leads to the relevant field and keeps resending a separate decision. The results panel also searches saved filenames across the current conversation, including older pages, while offline. [First connection and next-day acceptance](docs/next-day-document.md)
+- **Explicit approvals**: Tool side effects (creating roles, delegating tasks, saving files, writing/editing/withdrawing memories or prices, and remote MCP calls) require per-action review and signature verification before execution.
+- **Honest request accounting**: Every model request transitions through `reserved → claimed → settled | unknown | not_sent`. Dropped streams or interrupted runs are never silently retried; unresolved requests remain accounted for in task and monthly Markdown ledgers.
+- **Verifiable provenance**: Assistant replies record the connection profile, source inputs, memory revisions, and price lookups supplied at request time. Correcting or withdrawing a fact invalidates stale pending approvals and flags earlier deliverables without erasing history.
+- **Local-first durability**: Drafts, selected text attachments, conversations, artifacts, and encrypted backups (`AES-256-GCM` + `scrypt`) remain on the user's machine. Iris launches and supports full offline review without a configured provider.
 
-Use **我的对话 → 新建** to keep two projects apart. Each conversation has its own messages, text attachment, unfinished draft and files. Reopen a named conversation or find it with ⌘K. An explicitly selected document can enter an empty main-chat draft for review before sending. [Conversation boundaries and acceptance](docs/personal-topics.md)
+## Features & Design Docs
 
-When another conversation needs a decision, **待核对** takes you to the original proposal and back to your draft. Visiting never approves it or contacts a model. [Review routing and checks](docs/review-locations.md).
+| Area | Summary | Document |
+| --- | --- | --- |
+| First-use & documents | Text attachment to saved local document in one request; single text-only retry on first-request failure; offline source lookup | [first-use-document.md](docs/first-use-document.md) · [next-day-document.md](docs/next-day-document.md) |
+| Personal conversations | Isolated topic threads with separate drafts, attachments, files, and explicit handoff into the main draft | [personal-topics.md](docs/personal-topics.md) |
+| Review routing & recovery | Cross-conversation pending approval navigation, in-place history review, and non-repeating remote action recovery | [review-locations.md](docs/review-locations.md) · [harness-recovery.md](docs/harness-recovery.md) |
+| Memory & price provenance | Source-linked memory edits/withdrawals, scoped price lookup evidence, and historical revision markers | [review-used-memory.md](docs/review-used-memory.md) · [price-recall.md](docs/price-recall.md) |
+| Context handoff & continuity | Explicit quote selection across fresh context segments, reopen/reconnect consent, and Flash turn continuity | [context-handoff.md](docs/context-handoff.md) · [reopen-and-deliver.md](docs/reopen-and-deliver.md) · [flash-continuity.md](docs/flash-continuity.md) |
+| Role return & file exports | Finishing a commission from a role-returned artifact and verifying exported local copies with SHA-256 | [finish-from-role-return.md](docs/finish-from-role-return.md) · [export-receipts.md](docs/export-receipts.md) |
+| Engineering & roadmap | Agent harness trade-offs, product positioning, and macOS release gates | [AGENT_ENGINEERING.md](docs/AGENT_ENGINEERING.md) · [ROADMAP.md](docs/ROADMAP.md) · [mac-release-gate.md](docs/mac-release-gate.md) |
 
-Iris keeps an unsent request and its selected text file together on this Mac. A draft can move between Iris and the price conversation when the destination is empty. Reopening returns to the last writing conversation. If an input exceeds the connection’s context or budget, the draft stays editable. Saving a connection returns to the draft for explicit sending.
+## Architecture
 
-In the price conversation, record a purchase with one-time approval, then ask about a product or shop. Open the lookup reply’s evidence to see the prices supplied to that request. Earlier replies show subsequent corrections and hide withdrawn receipt details. [Price-recall design and acceptance criteria](docs/price-recall.md)
+- **`core/`** — Pure Node.js ESM runtime (`runtime.mjs`, `store.mjs`, `recovery.mjs`, `context.mjs`, `provider.mjs`, `ledger.mjs`, `meter.mjs`, `rooms.mjs`, `mcp.mjs`, `vault.mjs`, and SQLite schema in `schema.sql`). Uses `node:sqlite` in WAL mode (`PRAGMA synchronous=FULL`, `PRAGMA foreign_keys=ON`) with zero external runtime dependencies.
+- **`electron/`** — Sandboxed Electron shell (`main.cjs`, `preload.cjs`, shared allowlist in `ipc-methods.cjs`, storage isolation, permission gates, and native dialog wrappers). Renderer runs with `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`.
+- **`ui/`** — React 19 + TypeScript renderer bundled by Vite (`main.tsx`, `message-view.tsx`, `approval-card.tsx`, `room-dialogs.tsx`, `settings.tsx`, `records.tsx`, `work.tsx`, and lazy-loaded dialogs).
+- **`native/`** — Small C helper (`verify-copy.c`) compiled to `iris-copy-check` to hash and verify exported artifact copies safely outside the Electron process.
+- **`evals/` & `tests/`** — Task-level end-to-end eval harness (`evals/run.mjs`) and synthetic unit/regression test suite (`tests/*.test.mjs`) using deterministic loopback providers with zero network calls.
 
-Save a task’s Markdown ledger from its execution record. It shows the service’s reported token counts, the amount estimated from the rates saved for each request, outstanding budget reservations, and the current task’s artifact names. A dropped connection keeps the known subtotal visible alongside requests that still lack a receipt. A parent task can include costs from authorized, directly delegated work and files explicitly returned to it. Memory entries contain local version references. The monthly ledger is available from Usage. Both exports use a native save dialog and leave existing files intact.
+## Quickstart & Provider Setup
 
-While reading earlier messages, you can review current approvals without losing your place. On revision, Iris shows which actions returned, which were stopped before dispatch, and which still have an unknown result. New approval cannot silently repeat an unresolved remote action. [Recovery behavior and verification](docs/harness-recovery.md)
+Requires **Node.js `>= 22.22.0`** (for `node:sqlite`) and installed dependencies from `package-lock.json`.
 
-Memory receipts support corrections at the original source. When an outstanding approval depends on a corrected fact, Iris withdraws it. The earlier file remains readable, and the user can continue from that file with the updated facts. After an interrupted remote operation, the conversation shows whether Iris received a result.
+```bash
+npm run build
+npm start
+```
 
-When an older constraint has fallen outside the input window, choose the original user message for a fresh context. Preparing the handoff keeps the draft local. After reopening, the draft can reconnect to the original recipient with explicit consent. You can review the selected words before sending. Iris checks the recipient and source again when you send. [Context handoff](docs/context-handoff.md) · [Reopening a reviewed draft](docs/reopen-and-deliver.md)
+- **Cloud & OpenAI-compatible endpoints**: Configure any OpenAI-compatible Chat Completions endpoint in **Settings** (including the editable DeepSeek preset with dated CNY rate estimates). Use the address check to run a cancellable, credential-free `OPTIONS` reachability probe; model compatibility and billing still require a live request.
+- **Local models & discussion rooms**: Local endpoints are opt-in and restricted to loopback (`127.0.0.1`, `localhost`, `[::1]`). Room seats (`Sarah`, `Eliza`, `Vesper`, `Pip`) remain unavailable until individually bound to an exact local model ID; local-only rooms run without a cloud connection. Restoring a backup clears local endpoint bindings so they must be re-approved on the target machine.
 
-In the main conversation, open an approved file returned by a role to finish the commission with that exact file. Review its full contents and recipient, then send a single drafting request. A new approval saves the final document. Its reader and task ledger identify the original file. [Role return design and release checks](docs/finish-from-role-return.md)
+## Verification & QA
 
-## Run locally
+| Command | Scope |
+| --- | --- |
+| `npm run check` | Full gate: TypeScript typecheck, unit/regression tests, task evals, and production build |
+| `npm run typecheck` | `tsc --noEmit` across `ui/` and `vite.config.ts` |
+| `npm test` | Synthetic core, storage, recovery, safety, and frontend conformance suite (`tests/*.test.mjs`) |
+| `npm run test:context` | Focused context handoff, interruption, and Flash continuity tests |
+| `npm run eval` | 7 task-level end-to-end evals (plain reply, price record, broken stream, first document, reopened draft, returned role file, handoff recovery) |
+| `npm run build` | Typecheck, Vite renderer bundle (`dist/`), and native copy verifier (`dist/native/iris-copy-check`) |
 
-With the dependencies declared in `package.json` available, run `npm run build` and then `npm start`. Connect a supported provider in Settings to use model-backed chat. Iris opens without a configured provider.
+### Interactive Electron QA (macOS, loopback fixtures)
 
-Iris connects to OpenAI-compatible Chat Completions endpoints. Settings can check an address with a cancellable, credential-free HTTP OPTIONS request. This checks reachability. Model compatibility and billing require separate verification.
+Run these after `npm run build`. Each launches an isolated data directory with deterministic loopback providers:
 
-In Settings, bind each named room participant to an exact model ID listed by a service on this Mac. Sarah, Eliza, Vesper and Pip remain unavailable until bound individually. A named speaker sends to that binding, checks the model ID on its completion stream and pauses if the binding changes. A local-only room can run without an Iris cloud connection. Iris restricts its connections for these seats to loopback. The local service controls its own upstream routing. Restoring a backup requires binding the seats again.
+```bash
+# Draft composition, file attachment, move, interruption, and narrow/zoom layout checks
+node scripts/qa-compose.mjs dev /tmp/iris-qa-evidence
 
-Run `npm test` for the synthetic core suite and `npm run eval` for the required plain reply, price record, interrupted stream, reopened draft, returned role file and first document journeys. For compose window checks, run `node scripts/qa-compose.mjs dev /tmp/iris-qa-evidence` after building. To test a specific built app, replace `dev` with `package` and append the full path to the bundle. These native checks launch only an isolated fixture and a loopback provider. After building the renderer, `node scripts/qa-thread.mjs` exercises the correction, model-switch and interruption flows in an isolated Mac window using loopback services. `node scripts/qa-product-visual.mjs` exercises delegation and the return to an unsent main-chat draft.
+# Memory correction, reply evidence, model switching, and interruption flows
+node scripts/qa-thread.mjs
 
-## Package and release checks on macOS
+# Delegation, role return, unsent draft preservation, and responsive visual checks
+node scripts/qa-product-visual.mjs
 
-Maintainers can build a local Apple Silicon application from a clean Git checkout with installed locked dependencies, the matching local Electron runtime and Apple Command Line Tools. Run `npm run package:mac -- --output /absolute/path/to/a-new-directory`. The command builds the renderer and renders the tracked icon in temporary storage. It creates `Iris.app` and `receipt.json` in the new directory. An existing output is preserved. The receipt identifies source and packaged file hashes, runtime, icon, notices, build number and local signature.
+# Accessibility tree and keyboard navigation checks
+node scripts/qa-accessibility.mjs
+```
 
-The standard runtime must pass its signature, version and architecture checks. To reuse a previously verified local Iris runtime, supply `--runtime-kind sdk --runtime-app /absolute/path/to/Iris.app --runtime-receipt /absolute/path/to/its-receipt.json`. This mode checks the host and its embedded payload against the supplied receipt. Packaging never installs Electron. An extracted source tree without Git needs an independently reviewed product-file manifest passed with `--source-manifest`.
+To test a packaged `.app` bundle instead of the dev entrypoint:
+- `node scripts/qa-compose.mjs package /tmp/iris-qa-evidence /absolute/path/to/Iris.app`
+- `node scripts/qa-thread.mjs --package /absolute/path/to/Iris.app`
+- `node scripts/qa-product-visual.mjs --package /absolute/path/to/Iris.app`
 
-A local ad hoc package verifies the installed code path on a test Mac. Consumer distribution still requires a properly signed and notarized deliverable, a clean installation test and a real provider acceptance run. [Mac release gates](docs/mac-release-gate.md)
+## Local macOS Packaging
+
+Apple Silicon maintainers with a clean Git checkout, installed locked dependencies, a matching local Electron runtime, and Apple Command Line Tools can produce a locally verified ad hoc bundle:
+
+```bash
+npm run package:mac -- --output /absolute/path/to/new-output-dir
+```
+
+The packager projects only allowlisted product files into a temporary directory, builds the renderer and `iris-copy-check`, renders `Iris.icns` from `assets/icon.svg`, signs ad hoc, and atomically publishes `Iris.app` alongside `receipt.json` (recording source/payload SHA-256 digests, runtime signature, icon hashes, notices, and build metadata). Existing output directories are never overwritten.
+
+- **Reusing a verified local runtime**: pass `--runtime-kind sdk --runtime-app /absolute/path/to/Iris.app --runtime-receipt /absolute/path/to/receipt.json`.
+- **Packaging without Git metadata**: pass `--source-manifest /absolute/path/to/manifest.json`.
+- **Distribution note**: Local ad hoc packages verify the installed code path on a test Mac only. Consumer distribution still requires Developer ID signing, notarization, clean-install testing, and live provider acceptance (see [docs/mac-release-gate.md](docs/mac-release-gate.md)).
 
 ## Licensing
 
-No project-wide open-source license has been selected or granted by this repository. Third-party dependencies retain their own licenses; none of their implementation code is vendored here. Publication and project licensing are separate owner decisions.
+No project-wide open-source license has been selected or granted by this repository. Third-party dependencies retain their own licenses (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)); none of their implementation code is vendored here. Publication and project licensing are separate owner decisions.
