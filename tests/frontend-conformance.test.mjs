@@ -5,12 +5,16 @@ import {readdirSync, readFileSync} from 'node:fs';
 const uiDir = new URL('../ui/', import.meta.url);
 const readUi = name => readFileSync(new URL(name, uiDir), 'utf8');
 
-test('focus-visible uses theme accent and palette search preserves visible focus ring', () => {
+test('focus-visible uses theme focus-ring token and palette search preserves visible focus ring', () => {
   const style = readUi('style.css');
+  const tokens = readUi('design-system/tokens.css');
+  const brand = readUi('design-system/brand.css');
   const flagship = readUi('editorial-studio.css');
 
-  assert.match(style, /:focus-visible\s*\{[^}]*var\(--accent\)/);
+  assert.match(style, /:focus-visible\s*\{[^}]*var\(--(?:focus-ring|accent)\)/);
   assert.doesNotMatch(style, /:focus-visible\s*\{[^}]*#4168d5/i);
+  assert.match(tokens, /--focus-ring:\s*[^;]*var\(--accent-ring\)/);
+  assert.match(brand, /--accent-ring:/);
   assert.match(flagship, /\.palette-search:focus-within\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
 });
 

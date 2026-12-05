@@ -1,0 +1,370 @@
+/* ==========================================================================
+   Iris · 品牌桥接层（唯一色板来源）
+   此前 style.css / product.css / thread.css 各自声明了一整套同名 :root 变量，
+   后加载的文件静默覆盖前面的，主题之间也因此靠 110 条「逐组件覆盖」规则维持。
+   现在：三个主题只改令牌，组件规则只引用令牌。
+
+   主题：morning（默认，无 data-theme）/ warm / midnight
+   ========================================================================== */
+
+/* 排版基线：不涉及颜色，单独声明 */
+:root {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  letter-spacing: var(--tracking-body);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* --------------------------------------------------------------- 晨蓝 */
+:root:not([data-theme]),
+:root[data-theme="morning"] {
+  color-scheme: light;
+
+  /* 文字四级 */
+  --label: #292634;
+  --label-2: #645e70;
+  --label-3: #8d8798;
+  --label-4: rgba(100, 94, 112, 0.28);
+  --on-accent: #ffffff;
+
+  /* 背景与容器 */
+  --bg: #fcfbf9;
+  --bg-2: #f3f1f4;
+  --bg-3: #ece9f0;
+  --surface: #fffefc;
+  --surface-2: #f7f5f9;
+  --surface-3: #efecf3;
+  --surface-inset: #f4f2f7;
+
+  --fill-1: rgba(88, 69, 155, 0.06);
+  --fill-2: rgba(88, 69, 155, 0.1);
+  --fill-3: rgba(88, 69, 155, 0.15);
+  --fill-4: rgba(88, 69, 155, 0.22);
+
+  --separator: #e0dce4;
+  --separator-strong: #d0cad6;
+  --separator-opaque: #d0cad6;
+
+  --accent: #58459b;
+  --accent-hover: #4b3a87;
+  --accent-press: #3f3072;
+  /* 小字号强调文字：比 --accent 更深，保证在浅底上 ≥4.5:1 */
+  --accent-text: #4b3a87;
+
+  /* 头像身份色：每种色相一对 fg/bg，主题切换时整体换算 */
+  --avatar-fg: #4d60b5;
+  --avatar-bg: #e9edff;
+  --avatar-1-fg: #85536c; --avatar-1-bg: #f3e9ef;
+  --avatar-2-fg: #416886; --avatar-2-bg: #e7eff6;
+  --avatar-3-fg: #6c5794; --avatar-3-bg: #eeebf7;
+  --avatar-4-fg: #665d8b; --avatar-4-bg: #eceaf4;
+  --avatar-5-fg: #4c6684; --avatar-5-bg: #e9eef5;
+  --avatar-6-fg: #7a587c; --avatar-6-bg: #f0e9f3;
+  --accent-soft: rgba(88, 69, 155, 0.1);
+  --accent-soft-strong: rgba(88, 69, 155, 0.16);
+  --accent-ring: rgba(88, 69, 155, 0.34);
+
+  --success: #2f7d4f;
+  --success-soft: rgba(47, 125, 79, 0.12);
+  --warning: #9a6212;
+  --warning-soft: rgba(154, 98, 18, 0.12);
+  --danger: #b3261e;
+  --danger-soft: rgba(179, 38, 30, 0.12);
+  --info: var(--accent);
+  --info-soft: var(--accent-soft);
+
+  --glass-bg: rgba(252, 251, 249, 0.82);
+  --glass-bg-thick: rgba(255, 254, 252, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.7);
+
+  --shadow-xs: 0 1px 1px rgba(41, 38, 52, 0.05), 0 0 0 0.5px rgba(41, 38, 52, 0.06);
+  --shadow-md: 0 2px 6px rgba(41, 38, 52, 0.07), 0 12px 32px rgba(41, 38, 52, 0.1);
+  --shadow-lg: 0 4px 12px rgba(41, 38, 52, 0.08), 0 24px 60px rgba(41, 38, 52, 0.18);
+  --shadow-pop: 0 0 0 0.5px rgba(41, 38, 52, 0.1), 0 10px 40px rgba(41, 38, 52, 0.2);
+
+  --selection-bg: rgba(88, 69, 155, 0.18);
+  --scrollbar-thumb: rgba(41, 38, 52, 0.22);
+  --scrollbar-thumb-hover: rgba(41, 38, 52, 0.38);
+  --hover-overlay: rgba(41, 38, 52, 0.05);
+  --press-overlay: rgba(41, 38, 52, 0.1);
+
+  /* ---- 组件角色令牌：让主题只改这里，组件规则不再逐主题覆盖 ---- */
+  --heading-fg: #352d47;
+  --sidebar-bg: #f3f1f4;
+  --sidebar-fg: #454052;
+  --sidebar-hover-bg: #eae6ed;
+  --sidebar-hover-fg: var(--label);
+  --sidebar-selected-bg: #e7e1ee;
+  --sidebar-selected-fg: #4e3a8b;
+  --topbar-bg: var(--bg);
+  --btn-bg: var(--surface);
+  --btn-border: #d7d2dc;
+  --btn-fg: var(--label);
+  --btn-hover-bg: #f1eef5;
+  --btn-disabled-bg: #ece9f0;
+  --btn-disabled-fg: #a09aa9;
+  --chip-bg: #fffefa;
+  --chip-border: var(--separator);
+  --chip-fg: var(--label-2);
+  --online-dot: #7560a7;
+  --online-ring: #ece8f4;
+  --composer-bg: #fffefc;
+  --composer-border: #cbc5d0;
+  --composer-focus-border: #9584b1;
+  --composer-ring: #eee9f3;
+  --bubble-user-bg: #f4f2f7;
+  --bubble-user-border: var(--separator);
+  --bubble-user-fg: var(--label);
+  --code-bg: #f4f2f7;
+  --code-border: var(--separator);
+  --code-fg: var(--label);
+
+  /* ---- Iris 既有变量名（保持向后兼容） ---- */
+  --ink: var(--label);
+  --quiet: var(--label-2);
+  --paper: var(--bg);
+  --panel: var(--surface);
+  --sidebar: var(--sidebar-bg);
+  --rule: var(--separator);
+  --tint: var(--surface-inset);
+  --wash: var(--surface-inset);
+  --blue: var(--accent);
+  --line: var(--separator);
+  --muted: var(--label-2);
+
+  color: var(--label);
+  background: var(--bg);
+}
+
+/* --------------------------------------------------------------- 暖纸 */
+:root[data-theme="warm"] {
+  color-scheme: light;
+
+  --label: #2c2219;
+  --label-2: #6e5c4c;
+  --label-3: #8f7d6c;
+  --label-4: rgba(110, 92, 76, 0.28);
+  --on-accent: #ffffff;
+
+  --bg: #faf5ec;
+  --bg-2: #f1e8da;
+  --bg-3: #e9dfcf;
+  --surface: #fffdf8;
+  --surface-2: #f8f1e6;
+  --surface-3: #f0e7d8;
+  --surface-inset: #f2e9db;
+
+  --fill-1: rgba(180, 90, 56, 0.06);
+  --fill-2: rgba(180, 90, 56, 0.1);
+  --fill-3: rgba(180, 90, 56, 0.15);
+  --fill-4: rgba(180, 90, 56, 0.22);
+
+  --separator: #e2d5c1;
+  --separator-strong: #d4c3ab;
+  --separator-opaque: #d4c3ab;
+
+  --accent: #b45a38;
+  --accent-hover: #984628;
+  --accent-press: #823b22;
+  /* 小字号强调文字：比 --accent 更深，保证在浅底上 ≥4.5:1 */
+  --accent-text: #984628;
+
+  /* 头像身份色：每种色相一对 fg/bg，主题切换时整体换算 */
+  --avatar-fg: #7a4a2c;
+  --avatar-bg: #f5e6d8;
+  --avatar-1-fg: #8a4a52; --avatar-1-bg: #f6e6e4;
+  --avatar-2-fg: #3f657f; --avatar-2-bg: #e6edf1;
+  --avatar-3-fg: #6b5591; --avatar-3-bg: #ece8f3;
+  --avatar-4-fg: #7c5a3c; --avatar-4-bg: #f3e9dc;
+  --avatar-5-fg: #4f6480; --avatar-5-bg: #e8ecef;
+  --avatar-6-fg: #85557a; --avatar-6-bg: #f3e6ec;
+  --accent-soft: rgba(180, 90, 56, 0.1);
+  --accent-soft-strong: rgba(180, 90, 56, 0.16);
+  --accent-ring: rgba(180, 90, 56, 0.34);
+
+  --success: #2f7d4f;
+  --success-soft: rgba(47, 125, 79, 0.12);
+  --warning: #9a6212;
+  --warning-soft: rgba(154, 98, 18, 0.12);
+  --danger: #b3261e;
+  --danger-soft: rgba(179, 38, 30, 0.12);
+
+  --glass-bg: rgba(250, 245, 236, 0.82);
+  --glass-bg-thick: rgba(255, 253, 248, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.7);
+
+  --shadow-xs: 0 1px 1px rgba(44, 34, 25, 0.05), 0 0 0 0.5px rgba(44, 34, 25, 0.06);
+  --shadow-md: 0 2px 6px rgba(44, 34, 25, 0.07), 0 12px 32px rgba(44, 34, 25, 0.1);
+  --shadow-lg: 0 4px 12px rgba(44, 34, 25, 0.08), 0 24px 60px rgba(44, 34, 25, 0.18);
+  --shadow-pop: 0 0 0 0.5px rgba(44, 34, 25, 0.1), 0 10px 40px rgba(44, 34, 25, 0.2);
+
+  --selection-bg: rgba(180, 90, 56, 0.18);
+  --scrollbar-thumb: rgba(44, 34, 25, 0.22);
+  --scrollbar-thumb-hover: rgba(44, 34, 25, 0.38);
+  --hover-overlay: rgba(44, 34, 25, 0.05);
+  --press-overlay: rgba(44, 34, 25, 0.1);
+
+  --heading-fg: #3d2a1d;
+  --sidebar-bg: #f1e8da;
+  --sidebar-fg: #4e3f32;
+  --sidebar-hover-bg: #eae0cf;
+  --sidebar-hover-fg: var(--label);
+  --sidebar-selected-bg: #e8d8c4;
+  --sidebar-selected-fg: #8f3f21;
+  --topbar-bg: var(--bg);
+  --btn-bg: var(--surface);
+  --btn-border: #d4c3ab;
+  --btn-fg: var(--label);
+  --btn-hover-bg: #f2e9db;
+  --btn-disabled-bg: #ece2d3;
+  --btn-disabled-fg: #8f7a65;
+  --chip-bg: #fffcf6;
+  --chip-border: var(--separator);
+  --chip-fg: var(--label-2);
+  --online-dot: #b45a38;
+  --online-ring: #f3e2d5;
+  --composer-bg: #fffdf8;
+  --composer-border: #d4c3ab;
+  --composer-focus-border: #b45a38;
+  --composer-ring: #f2e1d4;
+  --bubble-user-bg: #f1e6d7;
+  --bubble-user-border: #e4d4be;
+  --bubble-user-fg: #2f2318;
+  --code-bg: #f2e9db;
+  --code-border: #e2d5c1;
+  --code-fg: var(--label);
+
+  --ink: var(--label);
+  --quiet: var(--label-2);
+  --paper: var(--bg);
+  --panel: var(--surface);
+  --sidebar: var(--sidebar-bg);
+  --rule: var(--separator);
+  --tint: var(--surface-inset);
+  --wash: var(--surface-inset);
+  --blue: var(--accent);
+  --line: var(--separator);
+  --muted: var(--label-2);
+
+  color: var(--label);
+  background: var(--bg);
+}
+
+/* --------------------------------------------------------------- 静夜 */
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+
+  --label: #e8ecf7;
+  --label-2: #9da9c4;
+  --label-3: #7884a0;
+  --label-4: rgba(157, 169, 196, 0.28);
+  /* 强调色偏亮，主按钮用深色文字保证对比度 */
+  --on-accent: #0e1220;
+
+  --bg: #11151f;
+  --bg-2: #161b28;
+  --bg-3: #1c2333;
+  --surface: #171d2c;
+  --surface-2: #1e2536;
+  --surface-3: #252d40;
+  --surface-inset: #1a2030;
+
+  --fill-1: rgba(139, 157, 255, 0.08);
+  --fill-2: rgba(139, 157, 255, 0.13);
+  --fill-3: rgba(139, 157, 255, 0.19);
+  --fill-4: rgba(139, 157, 255, 0.27);
+
+  --separator: #273046;
+  --separator-strong: #34405c;
+  --separator-opaque: #34405c;
+
+  --accent: #8b9dff;
+  --accent-hover: #a3b2ff;
+  --accent-press: #677cf6;
+  /* 深色下 --accent 本身已足够亮，小字号强调文字直接复用 */
+  --accent-text: #8b9dff;
+
+  /* 头像身份色：深色下改为暗底亮字，避免浅色粉彩底刺眼 */
+  --avatar-fg: #a9b8ff;
+  --avatar-bg: #232b47;
+  --avatar-1-fg: #e0a3b4; --avatar-1-bg: #3a2630;
+  --avatar-2-fg: #8fc0e0; --avatar-2-bg: #1f3040;
+  --avatar-3-fg: #b7a6e6; --avatar-3-bg: #2c2644;
+  --avatar-4-fg: #d9b48a; --avatar-4-bg: #3a2e22;
+  --avatar-5-fg: #9fb2d4; --avatar-5-bg: #232c3d;
+  --avatar-6-fg: #dba5c8; --avatar-6-bg: #382433;
+  --accent-soft: rgba(139, 157, 255, 0.14);
+  --accent-soft-strong: rgba(139, 157, 255, 0.22);
+  --accent-ring: rgba(139, 157, 255, 0.42);
+
+  --success: #4cc38a;
+  --success-soft: rgba(76, 195, 138, 0.16);
+  --warning: #e0a04a;
+  --warning-soft: rgba(224, 160, 74, 0.16);
+  --danger: #f0655f;
+  --danger-soft: rgba(240, 101, 95, 0.16);
+
+  --glass-bg: rgba(17, 21, 31, 0.82);
+  --glass-bg-thick: rgba(23, 29, 44, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.08);
+
+  --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.45), 0 24px 60px rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 10px 40px rgba(0, 0, 0, 0.6);
+
+  --selection-bg: rgba(139, 157, 255, 0.32);
+  --scrollbar-thumb: rgba(232, 236, 247, 0.22);
+  --scrollbar-thumb-hover: rgba(232, 236, 247, 0.38);
+  --hover-overlay: rgba(232, 236, 247, 0.07);
+  --press-overlay: rgba(232, 236, 247, 0.13);
+
+  --heading-fg: #f2f5ff;
+  --sidebar-bg: #161b28;
+  --sidebar-fg: #b5bfd6;
+  --sidebar-hover-bg: #20283c;
+  --sidebar-hover-fg: #eef2ff;
+  --sidebar-selected-bg: #252f49;
+  --sidebar-selected-fg: #b7c4ff;
+  --topbar-bg: var(--bg);
+  --btn-bg: #1a2132;
+  --btn-border: #2f3a54;
+  --btn-fg: var(--label);
+  --btn-hover-bg: #232c42;
+  --btn-disabled-bg: #20283b;
+  --btn-disabled-fg: #7c89a6;
+  --chip-bg: #181e2d;
+  --chip-border: var(--separator);
+  --chip-fg: #b7c2da;
+  --online-dot: #7c93ff;
+  --online-ring: rgba(124, 147, 255, 0.22);
+  --composer-bg: #171c29;
+  --composer-border: #303b55;
+  --composer-focus-border: #7c93ff;
+  --composer-ring: rgba(124, 147, 255, 0.22);
+  --bubble-user-bg: #1c2438;
+  --bubble-user-border: #2b3754;
+  --bubble-user-fg: #edf1ff;
+  --code-bg: #171d2c;
+  --code-border: #2a344c;
+  --code-fg: #d6ddf0;
+
+  --ink: var(--label);
+  --quiet: var(--label-2);
+  --paper: var(--bg);
+  --panel: var(--surface);
+  --sidebar: var(--sidebar-bg);
+  --rule: var(--separator);
+  --tint: var(--surface-inset);
+  --wash: var(--surface-inset);
+  --blue: var(--accent);
+  --line: var(--separator);
+  --muted: var(--label-2);
+
+  color: var(--label);
+  background: var(--bg);
+}
