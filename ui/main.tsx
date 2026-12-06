@@ -138,6 +138,7 @@ function App() {
   const roomsRunning = useRef(false);
   const lastSnapshotJson = useRef('');
   const lastRoomsJson = useRef('');
+  const lastRevision = useRef<{cid: string; rev: string | null}>({cid: 'iris', rev: null});
   const loaded = useRef(false);
   const generation = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -155,22 +156,40 @@ function App() {
     void refresh({includeRooms: true});
   };
 
-  const refresh = async (options?: {includeRooms?: boolean}) => {
+  const refresh = async (options?: {includeRooms?: boolean; useRevision?: boolean}) => {
     const seq = ++generation.current;
     const owner = current.current;
     const fetchRooms = options?.includeRooms === true || viewRef.current === 'rooms' || roomsRunning.current;
+    const revision =
+      options?.useRevision === true && lastRevision.current.cid === owner && lastRevision.current.rev !== null
+        ? lastRevision.current.rev
+        : undefined;
     try {
-      const snapshotPromise = api('snapshot', {conversationId: owner});
+      const snapshotPromise = api('snapshot', revision !== undefined ? {conversationId: owner, revision} : {conversationId: owner});
       const roomsPromise = fetchRooms
         ? api('rooms.list', {id: selectedRoom.current}).catch(() => ({rooms: [], roster: []}))
         : Promise.resolve(null);
       const [s, r] = await Promise.all([snapshotPromise, roomsPromise]);
       if (seq !== generation.current || owner !== current.current) return;
-      book.receive(owner, s.draft as SavedDraft);
-      const nextSnapshotJson = JSON.stringify(s);
-      if (nextSnapshotJson !== lastSnapshotJson.current) {
-        lastSnapshotJson.current = nextSnapshotJson;
-        setData(s);
+      if (s.unchanged) {
+        setData(prev => {
+          if (!prev) return prev;
+          if (
+            JSON.stringify(prev.connection) === JSON.stringify(s.connection) &&
+            JSON.stringify(prev.capabilities) === JSON.stringify(s.capabilities)
+          ) {
+            return prev;
+          }
+          return {...prev, connection: s.connection, capabilities: s.capabilities};
+        });
+      } else {
+        lastRevision.current = {cid: owner, rev: typeof s.revision === 'string' ? s.revision : null};
+        book.receive(owner, s.draft as SavedDraft);
+        const nextSnapshotJson = JSON.stringify(s);
+        if (nextSnapshotJson !== lastSnapshotJson.current) {
+          lastSnapshotJson.current = nextSnapshotJson;
+          setData(s);
+        }
       }
       if (r !== null) {
         roomsRunning.current = !!r.rooms?.some((item: Row) => item.state === 'running');
@@ -207,7 +226,7 @@ function App() {
       if (booted.current) void refresh({includeRooms: true});
     };
     const onTick = () => {
-      if (booted.current && !document.hidden) void refresh();
+      if (booted.current && !document.hidden) void refresh({useRevision: true});
     };
     const onVisible = () => {
       if (booted.current && !document.hidden) void refresh({includeRooms: viewRef.current === 'rooms'});

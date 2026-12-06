@@ -1,6 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import {lookup as lookupHost} from 'node:dns/promises';
+import {Readable} from 'node:stream';
 import {isDeepSeekFlash} from './deepseek-protocol.mjs';
 import {publicIPv4} from './mcp.mjs';
 import {object,text,integer,fail,hash} from './util.mjs';
@@ -85,18 +86,48 @@ async function probeAddress(url,local,signal) {
  if (local) return {address:url.hostname.replace(/^\[|\]$/g,''),family:url.hostname==='[::1]'?6:4};
  let abort;
  try {
-  const records=await Promise.race([
-   lookupHost(url.hostname,{all:true,family:4}),
-   new Promise((_,reject)=>{
+  const lookups=[lookupHost(url.hostname,{all:true,family:4})];
+  if (signal) {
+   lookups.push(new Promise((_,reject)=>{
     abort=()=>reject(signal.reason);
     signal.addEventListener('abort',abort,{once:true});
     if(signal.aborted) abort();
-   }),
-  ]);
+   }));
+  }
+  const records=await Promise.race(lookups);
   if (!records.length || records.some(r=>r.family!==4 || !publicIPv4(r.address)))
    fail('ENDPOINT_SCOPE',probeMessages.scope);
   return records[0];
- } finally { if(abort) signal.removeEventListener('abort',abort); }
+ } finally { if(abort && signal) signal.removeEventListener('abort',abort); }
+}
+
+export async function pinnedFetch(rawUrl,{local=false,method='POST',headers={},body,signal}={}) {
+ const url=new URL(rawUrl);
+ if (local && !LOOPBACK.test(url.hostname))
+  fail('ENDPOINT_SCOPE',probeMessages.scope);
+ const record=await probeAddress(url,local,signal);
+ if (signal?.aborted) throw signal.reason ?? new Error('Aborted');
+ const transport=url.protocol==='http:'?http:https;
+ const payload=body===undefined||body===null?null:Buffer.isBuffer(body)?body:Buffer.from(String(body),'utf8');
+ const reqHeaders={...headers,...(payload!==null?{'content-length':String(payload.byteLength)}:{})};
+ return new Promise((resolve,reject)=>{
+  const req=transport.request(url,{
+   method,signal,agent:false,family:record.family,autoSelectFamily:false,
+   lookup:(_name,opts,callback)=>opts.all?callback(null,[record]):callback(null,record.address,record.family),
+   headers:reqHeaders,maxHeaderSize:16384,
+  },res=>{
+   const status=res.statusCode??0;
+   if (status>=300 && status<400) {
+    res.destroy();
+    reject(Object.assign(new Error('服务返回重定向，已拒绝跟随'),{code:'PROVIDER_REDIRECT'}));
+    return;
+   }
+   resolve({ok:status>=200&&status<300,status,body:Readable.toWeb(res)});
+  });
+  req.once('error',reject);
+  if (payload!==null) req.end(payload);
+  else req.end();
+ });
 }
 
 async function probeHeaders(url,local,signal) {
@@ -367,7 +398,7 @@ export async function* parseChatSSE(body,{signal,onProtocolAssistant,deepseek=fa
  yield {type:'done'};
 }
 
-export async function* chatStream(profile,request,{key,signal,fetchImpl=fetch,onProtocolAssistant,fixture=false,requiredModel}={}) {
+export async function* chatStream(profile,request,{key,signal,fetchImpl,onProtocolAssistant,fixture=false,requiredModel}={}) {
  if (requiredModel!==undefined && (!LOOPBACK.test(new URL(profile.endpoint).hostname) ||
      !profile.local || profile.model!==requiredModel || key || request.tools?.length))
   fail('PROVIDER_IDENTITY','命名模型与本机绑定、权限或凭据不符，未发送');
@@ -391,12 +422,14 @@ export async function* chatStream(profile,request,{key,signal,fetchImpl=fetch,on
  };
  let response;
  try {
-  response=await fetchImpl(profile.endpoint,{method:'POST',redirect:'error',signal,
-   headers:{'content-type':'application/json',...(key?{authorization:'Bearer '+key}:{})},
-   body:JSON.stringify(payload),
-  });
- } catch {
+  const headers={'content-type':'application/json',...(key?{authorization:'Bearer '+key}:{})};
+  const body=JSON.stringify(payload);
+  response=fetchImpl
+   ? await fetchImpl(profile.endpoint,{method:'POST',redirect:'error',signal,headers,body})
+   : await pinnedFetch(profile.endpoint,{local:!!profile.local,method:'POST',signal,headers,body});
+ } catch(err) {
   if(signal?.aborted)fail('REQUEST_CANCELLED','请求已取消，未执行工具');
+  if(err?.code==='ENDPOINT_SCOPE')fail('ENDPOINT_SCOPE',probeMessages.scope);
   fail('PROVIDER_NETWORK','无法连接所选服务，未自动重试');
  }
  if(!response.ok)

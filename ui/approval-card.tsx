@@ -174,12 +174,37 @@ export function Approval({
       ) : a.type === 'correct_price' ? (
         <>
           <Price record={p.current} />
-          <p>
-            更正为{' '}
-            {p.amount !== undefined
-              ? formatMoney(Math.round(p.amount * 100), p.currency ?? p.current.currency)
-              : '本次明确提供的内容'}
-          </p>
+          {(() => {
+            const changes: string[] = [];
+            if (p.item !== undefined && p.item !== p.current?.item) {
+              changes.push(`品名：${p.current?.item ?? '无'} → ${p.item}`);
+            }
+            if (p.amount !== undefined || (p.currency !== undefined && p.currency !== p.current?.currency)) {
+              const nextCurrency = p.currency ?? p.current?.currency;
+              const nextAmount = p.amount !== undefined ? Math.round(p.amount * 100) : p.current?.amount_minor;
+              const oldFormatted =
+                p.current?.amount_minor !== undefined ? formatMoney(p.current.amount_minor, p.current.currency) : '未填';
+              const newFormatted = nextAmount !== undefined ? formatMoney(nextAmount, nextCurrency) : String(nextCurrency ?? '');
+              changes.push(`金额：${oldFormatted} → ${newFormatted}`);
+            }
+            if (p.quantity !== undefined && p.quantity !== p.current?.quantity) {
+              changes.push(`数量：${p.current?.quantity ?? '未提供'} → ${p.quantity ?? '未提供'}`);
+            }
+            if (p.unit !== undefined && p.unit !== p.current?.unit) {
+              changes.push(`单位：${p.current?.unit || '无'} → ${p.unit || '无'}`);
+            }
+            if (p.date !== undefined && p.date !== p.current?.date) {
+              changes.push(`日期：${p.current?.date || '无'} → ${p.date || '无'}`);
+            }
+            if (p.channel !== undefined && p.channel !== p.current?.channel) {
+              changes.push(`渠道：${p.current?.channel || '无'} → ${p.channel || '无'}`);
+            }
+            return (
+              <p>
+                更正为：{changes.length ? changes.join(' · ') : '本次明确提供的内容'}
+              </p>
+            );
+          })()}
         </>
       ) : a.type === 'mcp_call' ? (
         <>

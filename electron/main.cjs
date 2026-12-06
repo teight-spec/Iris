@@ -31,6 +31,8 @@ let vault;
 let startupError = null;
 let restoreRootKnown = false;
 let maintenance = false;
+let maintenancePromise = null;
+let keyPersisted = false;
 let closing = false;
 let preparing = false;
 let rendererReady = false;
@@ -95,9 +97,16 @@ async function shutdown() {
   handoffReconnect.stop();
   mcpInspectController?.abort();
   key = undefined;
+  keyPersisted = false;
 
-  const timer = setTimeout(() => app.exit(1), 5000);
+  const timer = setTimeout(() => app.exit(1), 6000);
   try {
+    if (maintenancePromise) {
+      await Promise.race([
+        maintenancePromise.catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, 4000)),
+      ]);
+    }
     const result = await runtime?.close();
     console.info(
       '[Iris lifecycle] ' + (result?.closed ? 'STORE_CLOSED' : runtime ? 'STORE_CLOSE_PENDING' : 'NO_ACTIVE_STORE'),
@@ -220,7 +229,13 @@ if (!data) {
       if (!IPC_METHOD_SET.has(kind)) {
         return {ok: false, error: {code: 'METHOD_DENIED', message: '此能力未开放'}};
       }
-      if (JSON.stringify(payload).length > 650000) {
+      let serializedLength = 0;
+      try {
+        serializedLength = JSON.stringify(payload).length;
+      } catch {
+        return {ok: false, error: {code: 'INVALID_INPUT', message: '请求格式不符'}};
+      }
+      if (serializedLength > 650000) {
         return {ok: false, error: {code: 'INPUT_LIMIT', message: '请求过大'}};
       }
 
@@ -292,6 +307,9 @@ if (!data) {
 
           case 'snapshot':
             result = runtime.snapshot(payload.conversationId ?? 'iris', payload.revision);
+            if (result?.connection) {
+              result.connection.keyPersisted = Boolean(keyPersisted && result.connection.connected);
+            }
             break;
           case 'message.record': {
             const {messageRecord} = await loadCore('core/conversation-records.mjs');
@@ -393,6 +411,7 @@ if (!data) {
             result = vault.status();
             break;
           case 'vault.retire':
+            keyPersisted = false;
             result = vault.retire();
             break;
 
@@ -422,7 +441,7 @@ if (!data) {
             handoffReconnect.stop();
             for (const token of dictation.active.keys()) dictation.cancel(token);
             maintenance = true;
-            try {
+            const op = (async () => {
               const {apiKey, continueContextFor = null, saveKey = false, useSavedKey = false, ...profile} = payload;
               if (typeof apiKey !== 'string' || apiKey.length > 16384 || /[\r\n\0]/.test(apiKey)) {
                 throw Object.assign(new Error('密钥格式不可用'), {code: 'KEY_INVALID'});
@@ -434,11 +453,18 @@ if (!data) {
               }
               const chosen = useSavedKey ? await vault.load(validated) : apiKey;
               if (saveKey) await vault.save(validated, chosen);
-              result = runtime.profileSet(profile, {continueContextFor});
+              const res = runtime.profileSet(profile, {continueContextFor});
               key = chosen || undefined;
-              result.keyPersisted = saveKey || useSavedKey;
+              keyPersisted = Boolean(saveKey || useSavedKey);
+              res.keyPersisted = keyPersisted;
+              return res;
+            })();
+            maintenancePromise = op;
+            try {
+              result = await op;
             } finally {
               maintenance = false;
+              if (maintenancePromise === op) maintenancePromise = null;
             }
             break;
           }
@@ -448,28 +474,34 @@ if (!data) {
             mcpInspectController?.abort();
             for (const token of dictation.active.keys()) dictation.cancel(token);
             key = undefined;
+            keyPersisted = false;
             result = runtime.disconnect();
             break;
 
           case 'recovery.export': {
             maintenance = true;
-            try {
+            const op = (async () => {
               const chosen = await dialog.showSaveDialog(win, {
                 title: '保存加密备份',
                 defaultPath: 'Iris-' + new Date().toISOString().slice(0, 10) + '.irisbackup',
                 filters: [{name: 'Iris 加密备份', extensions: ['irisbackup']}],
               });
-              result = chosen.canceled
+              return chosen.canceled
                 ? {cancelled: true}
                 : recovery.export(runtime.store, chosen.filePath, payload.passphrase);
+            })();
+            maintenancePromise = op;
+            try {
+              result = await op;
             } finally {
               maintenance = false;
+              if (maintenancePromise === op) maintenancePromise = null;
             }
             break;
           }
           case 'recovery.prepare': {
             maintenance = true;
-            try {
+            const op = (async () => {
               if (!recovery) {
                 throw Object.assign(new Error('数据根目录不可用，请保留当前文件'), {code: 'RECOVERY_UNAVAILABLE'});
               }
@@ -478,9 +510,14 @@ if (!data) {
                 properties: ['openFile'],
                 filters: [{name: 'Iris 加密备份', extensions: ['irisbackup']}],
               });
-              result = chosen.canceled ? {cancelled: true} : recovery.prepare(chosen.filePaths[0], payload.passphrase);
+              return chosen.canceled ? {cancelled: true} : recovery.prepare(chosen.filePaths[0], payload.passphrase);
+            })();
+            maintenancePromise = op;
+            try {
+              result = await op;
             } finally {
               maintenance = false;
+              if (maintenancePromise === op) maintenancePromise = null;
             }
             break;
           }
@@ -489,7 +526,7 @@ if (!data) {
             addressCheck.stop();
             mcpInspectController?.abort();
             maintenance = true;
-            try {
+            const op = (async () => {
               const chargeHold = chargeHoldForRestore(runtime?.store.usage());
               if (runtime) {
                 const closed = await runtime.close();
@@ -502,11 +539,13 @@ if (!data) {
                 runtime = null;
               }
               key = undefined;
+              keyPersisted = false;
               try {
-                result = recovery.activate(payload.restoreId, {chargeHold});
-                lastRestore = {id: payload.restoreId, result};
-                startupError = result.durabilityUncertain ? 'RECOVERY_READY_UNCERTAIN' : 'RECOVERY_READY_RESTART';
+                const res = recovery.activate(payload.restoreId, {chargeHold});
+                lastRestore = {id: payload.restoreId, result: res};
+                startupError = res.durabilityUncertain ? 'RECOVERY_READY_UNCERTAIN' : 'RECOVERY_READY_RESTART';
                 win.webContents.send('iris:changed');
+                return res;
               } catch (e) {
                 try {
                   createCoreServices(recovery.storePath());
@@ -516,8 +555,13 @@ if (!data) {
                 }
                 throw e;
               }
+            })();
+            maintenancePromise = op;
+            try {
+              result = await op;
             } finally {
               maintenance = false;
+              if (maintenancePromise === op) maintenancePromise = null;
             }
             break;
           }
