@@ -34,3 +34,37 @@ jobs:
       - run: npm test
       - run: npm run eval
       - run: npm run build
+
+  accessibility:
+    # qa-accessibility.mjs 启动真实 Electron 并读取 macOS 原生无障碍树，
+    # 只能在 macOS 上运行，因此与 ubuntu 的 verify job 分开。
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      # 与 verify job 保持一致的安装方式。
+      # electron@45.2.2 的 package.json 未注册 install 生命周期脚本，
+      # 因此 --ignore-scripts 不会阻止二进制获取：脚本 require('electron') 时
+      # index.js 发现缺少 dist/ 会自行调用 install.js 下载 macOS 二进制。
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # main.cjs 从 dist/index.html 加载渲染层，必须先构建。
+      # 不带 build-copy-verifier：qa-accessibility 不触碰导出校验，
+      # 缺失的 dist/native/iris-copy-check 会由 readerAvailable 优雅降级。
+      - run: npx tsc --noEmit && npx vite build
+      - run: node scripts/qa-accessibility.mjs
+      # 脚本断言失败时仍会写出结果 JSON，便于在 CI 日志中定位。
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: accessibility-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
