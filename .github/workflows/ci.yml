@@ -38,7 +38,7 @@ jobs:
   accessibility:
     # qa-accessibility.mjs 启动真实 Electron 并读取 macOS 原生无障碍树，
     # 只能在 macOS 上运行，因此与 ubuntu 的 verify job 分开。
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
