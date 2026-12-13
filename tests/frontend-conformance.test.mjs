@@ -87,3 +87,18 @@ test('mobile touch target rules keep primary controls at least 44px tall', () =>
   const style = readUi('style.css');
   assert.match(style, /@media\s*\(max-width:\s*760px\)[\s\S]*min-height:\s*44px/);
 });
+
+test('approval progressive disclosure, modular workspaces, and self-explanatory disconnected copy stay wired', () => {
+  const main = readUi('main.tsx');
+  const approval = readUi('approval-card.tsx');
+  const rooms = readUi('rooms-workspace.tsx');
+  const artifactDialog = readUi('artifact-review-dialog.tsx');
+
+  assert.match(main, /草稿自动保存在本机，未连接时不会外发/);
+  assert.match(main, /配置模型连接/);
+  assert.match(approval, /APPROVAL_RENDERERS/);
+  assert.match(approval, /共享范围：/);
+  assert.match(approval, /展开完整附件全文/);
+  assert.match(rooms, /前往连接页绑定模型/);
+  assert.match(artifactDialog, /export function ArtifactReviewDialog\(/);
+});

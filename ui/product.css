@@ -482,6 +482,27 @@
   margin-top: 13px;
 }
 
+.approval-scope {
+  margin: 10px 0 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  color: var(--label-2);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.approval-artifact-meta {
+  display: block;
+  margin: 4px 0 8px;
+}
+
+.empty-room-action {
+  margin-top: 14px;
+  font-size: 12px;
+  min-height: 36px;
+}
+
 .role-return {
   border-color: var(--separator-strong);
   border-radius: 10px;

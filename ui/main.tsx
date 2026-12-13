@@ -17,8 +17,10 @@ import {
   type ReviewRoute,
   type ReviewVisit,
 } from './review-routes';
-import {EditRole, RoomCreate, RoomStart, roomState} from './room-dialogs';
+import {EditRole, RoomCreate, RoomStart} from './room-dialogs';
 import {BOARDROOM_TEMPLATES} from './room-templates';
+import {RoomsWorkspace} from './rooms-workspace';
+import {ArtifactReviewDialog} from './artifact-review-dialog';
 import {applyEditorialTheme, loadSavedTheme, type EditorialTheme} from './theme';
 import {TopicEditor, TopicList, type TopicSummary} from './topics';
 import {MonthlyUsageBrief} from './usage-view';
@@ -49,7 +51,6 @@ const ReplyDocumentReview = lazy(() => import('./first-document').then(m => ({de
 const ContextHandoff = lazy(() => import('./context-handoff').then(m => ({default: m.ContextHandoff})));
 const RoleReturnReview = lazy(() => import('./role-return').then(m => ({default: m.RoleReturnReview})));
 const ReconnectHandoff = lazy(() => import('./reconnect-handoff').then(m => ({default: m.ReconnectHandoff})));
-const FileCopies = lazy(() => import('./file-copies').then(m => ({default: m.FileCopies})));
 const ArtifactLibrary = lazy(() => import('./artifact-library').then(m => ({default: m.ArtifactLibrary})));
 const UsageDetails = lazy(() => import('./usage-dialog').then(m => ({default: m.UsageDetails})));
 
@@ -1455,7 +1456,13 @@ function App() {
                       )}
                     </span>
                   ) : (
-                    <span>{data?.connection?.connected ? data.connection.profile.model : ''}</span>
+                    <span>
+                      {data?.connection?.connected
+                        ? data.connection.profile.model
+                        : conversation?.kind !== 'role'
+                          ? '草稿自动保存在本机，未连接时不会外发'
+                          : ''}
+                    </span>
                   )}
                   {canChooseHandoff && (
                     <button type="button" disabled={busy} onClick={() => setHandoffOpen(true)}>
@@ -1491,156 +1498,39 @@ function App() {
                       记一笔价格
                       <Icon name="arrow" size={13} />
                     </button>
+                    {!data?.connection?.connected && (
+                      <button type="button" onClick={() => setSettings('连接')}>
+                        <Icon name="settings" size={17} />
+                        配置模型连接
+                        <Icon name="arrow" size={13} />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
             </>
           ) : (
-            <div className="rooms-view">
-              {room ? (
-                <>
-                  <div className="room-heading">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRoomId(null);
-                        selectedRoom.current = null;
-                        void refresh({includeRooms: true});
-                      }}
-                    >
-                      所有房间
-                    </button>
-                    <div className="room-participants">
-                      {room.participants.map((p: Row) => (
-                        <span key={p.id}>
-                          <Avatar seed={p.avatar} size={24} />
-                          {p.name}
-                          {p.model ? <small>{p.model}</small> : p.kind === 'future_local' && <small>未绑定</small>}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="room-topic">
-                    <span>共享主题</span>
-                    <p>{room.topic}</p>
-                    <small>
-                      {room.localOnly ? '本地限定' : '已选择 API 云端'} · 最多{room.participants.length * room.rounds}
-                      次发言 · 仅使用共享文本与角色职责
-                    </small>
-                  </div>
-                  <div className="room-transcript">
-                    {room.transcript.map((t: Row) => (
-                      <article key={t.id} className="message">
-                        <Avatar seed={t.avatar} size={30} />
-                        <div>
-                          <div className="message-meta">
-                            <strong>{t.actor}</strong>
-                            {t.model && <small>模型 · {typeof t.model === 'string' ? t.model : t.model.id}</small>}
-                            <small>
-                              {t.complete
-                                ? '已返回'
-                                : t.status === 'streaming' && room.state === 'running'
-                                  ? '正在发言'
-                                  : '未完整结束'}
-                            </small>
-                          </div>
-                          <Markdown body={t.body || '正在接收…'} />
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                  <div className="room-controls">
-                    <span role="status">
-                      {roomState(room.state)}
-                      <small>{room.reason || (!roomReady ? '请核对参与者绑定和本地限定所需的连接。' : '')}</small>
-                    </span>
-                    {room.state === 'running' ? (
-                      <>
-                        <button type="button" onClick={() => void perform(() => api('rooms.pause', {id: room.id}))}>
-                          暂停
-                        </button>
-                        <button type="button" onClick={() => void perform(() => api('rooms.stop', {id: room.id}))}>
-                          停止
-                        </button>
-                      </>
-                    ) : (
-                      !['completed', 'stopped'].includes(room.state) && (
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={!roomReady}
-                          onClick={() => setStartRoom(room)}
-                        >
-                          {room.state === 'ready' ? '开始讨论' : '确认后继续'}
-                        </button>
-                      )
-                    )}
-                    {room.transcript.some((entry: Row) => entry.complete === true) && (
-                      <button type="button" onClick={() => setPoster({kind: 'room', id: room.id})}>
-                        图片节选
-                      </button>
-                    )}
-                    {room.transcript.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void perform(async () => {
-                            await api('rooms.publish', {id: room.id});
-                            setNotice('已将这段记录带回 Iris，尚未请求模型综合。');
-                          })
-                        }
-                      >
-                        带回 Iris
-                      </button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="section-heading">
-                    <div>
-                      <h2>讨论房间</h2>
-                      <p>有明确参与者、共享范围和结束条件。</p>
-                    </div>
-                    <button type="button" className="primary" onClick={() => setCreateRoom(true)}>
-                      <Icon name="plus" size={16} />
-                      新建房间
-                    </button>
-                  </div>
-                  <div className="room-list">
-                    {rooms.rooms.map((r: Row) => (
-                      <button
-                        type="button"
-                        className="room-row"
-                        key={r.id}
-                        onClick={() => {
-                          setRoomId(r.id);
-                          selectedRoom.current = r.id;
-                          void refresh({includeRooms: true});
-                        }}
-                      >
-                        <Avatar seed={5} size={38} />
-                        <span>
-                          <strong>{r.name}</strong>
-                          <small>
-                            {r.participants.map((p: Row) => p.name).join('、')} · {r.localOnly ? '本地限定' : 'API云端'}
-                          </small>
-                        </span>
-                        <span className="room-row-state">{roomState(r.state)}</span>
-                        <Icon name="chevron" size={16} />
-                      </button>
-                    ))}
-                  </div>
-                  {!rooms.rooms.length && (
-                    <div className="empty-room">
-                      <Icon name="room" size={36} />
-                      <p>还没有共享讨论。</p>
-                      <small>在设置的连接页逐名字绑定本机模型，再选择讨论参与者。</small>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+            <RoomsWorkspace
+              room={room}
+              rooms={rooms}
+              roomReady={roomReady}
+              onLeaveRoom={() => {
+                setRoomId(null);
+                selectedRoom.current = null;
+                void refresh({includeRooms: true});
+              }}
+              onSelectRoom={id => {
+                setRoomId(id);
+                selectedRoom.current = id;
+                void refresh({includeRooms: true});
+              }}
+              onCreateRoom={() => setCreateRoom(true)}
+              onStartRoom={r => setStartRoom(r)}
+              onOpenPoster={source => setPoster(source)}
+              onOpenConnectionSettings={() => setSettings('连接')}
+              onPerform={perform}
+              onNotice={setNotice}
+            />
           )}
         </main>
       </div>
@@ -1936,109 +1826,29 @@ function App() {
         </Suspense>
       )}
       {artifact && (
-        <Dialog title={artifact.filename} close={() => setArtifact(null)} busy={busy} wide>
-          <div className="artifact-toolbar">
-            <span>
-              Iris 原件 · {new TextEncoder().encode(artifact.body).length.toLocaleString()} B ·{' '}
-              {artifact.current ? '当前成果' : '历史成果 · ' + artifact.reason}
-            </span>
-            {conversation?.kind === 'topic' && artifact.conversation_id === cid && artifact.current && artifact.tracked && (
-              <button type="button" className="topic-share" disabled={busy} onClick={() => void shareTopicFile()}>
-                放入主会话草稿
-              </button>
-            )}
-            {artifact.current && artifact.tracked && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  setPoster({kind: 'artifact', id: artifact.id, conversationId: artifact.conversation_id})
-                }
-              >
-                图片节选
-              </button>
-            )}
-          </div>
-          <ErrorText>{artifactError}</ErrorText>
-          <Suspense fallback={inlineFallback}>
-            <FileCopies key={artifact.id + artifact.exportReview} artifact={artifact} busy={busy} setBusy={setBusy} />
-          </Suspense>
-          {artifact.replyOriginUnavailable && (
-            <p className="return-origin" role="status">
-              这份文稿的来源记录无法核对。
-            </p>
-          )}
-          {artifact.replyOrigin && (
-            <section className="reply-file-source">
-              <div className="return-origin">
-                <span>来自 Iris 的回复 · {artifact.replyOrigin.model.model}</span>
-                {artifact.replyOrigin.source && (
-                  <button type="button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>
-                    {sourceOpen ? '收起这次输入' : '查看这次输入'}
-                  </button>
-                )}
-              </div>
-              {!artifact.replyOrigin.source && <small>此次输入已撤回。</small>}
-              {sourceOpen && artifact.replyOrigin.source && (
-                <div className="document-input-source">
-                  <h3>本次输入</h3>
-                  <p>{artifact.replyOrigin.source.text}</p>
-                  {artifact.replyOrigin.source.attachment && (
-                    <details>
-                      <summary>{artifact.replyOrigin.source.attachment.filename}</summary>
-                      <pre>{artifact.replyOrigin.source.attachment.text}</pre>
-                    </details>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-          {artifact.returnOriginUnavailable && (
-            <p className="return-origin" role="status">
-              来源交件当前无法核验。
-            </p>
-          )}
-          {artifact.returnOrigin && (
-            <div className="return-origin">
-              来源交件 · {artifact.returnOrigin.roleName} · {artifact.returnOrigin.filename}
-              <button type="button" onClick={() => void openArtifact(artifact.returnOrigin.artifactId)}>
-                查看来源交件
-              </button>
-            </div>
-          )}
-          {cid === 'iris' && artifact.returnedFile && (
-            <div className="return-origin">
-              <button
-                type="button"
-                onClick={() => {
-                  setFinishFile(artifact);
-                  setArtifact(null);
-                }}
-              >
-                用交件定稿
-              </button>
-            </div>
-          )}
-          <article className="artifact-body">
-            <Markdown body={artifact.body} />
-          </article>
-          {artifact.task?.conversationId === cid && (
-            <footer className="artifact-continuation">
-              <span>所属任务 · 第 {artifact.task.revision} 版</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setRevisionWork(artifact.task);
-                  setArtifact(null);
-                  setInspector(false);
-                }}
-              >
-                继续这项任务
-                <Icon name="arrow" size={15} />
-              </button>
-            </footer>
-          )}
-        </Dialog>
+        <ArtifactReviewDialog
+          artifact={artifact}
+          cid={cid}
+          conversationKind={conversation?.kind}
+          busy={busy}
+          setBusy={setBusy}
+          artifactError={artifactError}
+          sourceOpen={sourceOpen}
+          setSourceOpen={setSourceOpen}
+          onClose={() => setArtifact(null)}
+          onShareTopicFile={() => void shareTopicFile()}
+          onOpenPoster={source => setPoster(source)}
+          onOpenArtifact={id => void openArtifact(id)}
+          onFinishWithReturn={item => {
+            setFinishFile(item);
+            setArtifact(null);
+          }}
+          onContinueTask={task => {
+            setRevisionWork(task);
+            setArtifact(null);
+            setInspector(false);
+          }}
+        />
       )}
       {createRoom && (
         <RoomCreate
