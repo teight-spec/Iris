@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-label="Iris 本地优先桌面助手架构示意图">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a9199"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="400" rx="18" fill="#f7f5ef"/>
+  <g font-family="'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif">
+    <text x="36" y="42" font-size="14" fill="#5c6570">Iris · 本地优先桌面助手（示意架构，非界面截图）</text>
+
+    <rect x="32" y="92" width="190" height="112" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="50" y="124" font-size="17" font-weight="600" fill="#1f2328">React 19 + TS</text>
+    <text x="50" y="154" font-size="13" fill="#5c6570">对话 · 审批卡片 · 产物</text>
+    <text x="50" y="176" font-size="13" fill="#5c6570">Vite 构建</text>
+
+    <rect x="264" y="92" width="220" height="112" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="282" y="124" font-size="17" font-weight="600" fill="#1f2328">Electron shell</text>
+    <text x="282" y="154" font-size="13" fill="#5c6570">sandbox · contextIsolation</text>
+    <text x="282" y="176" font-size="13" fill="#5c6570">IPC 方法白名单</text>
+
+    <rect x="526" y="92" width="300" height="112" rx="12" fill="#e6f2ef" stroke="#0f766e" stroke-width="1.5"/>
+    <text x="544" y="124" font-size="17" font-weight="600" fill="#0b4f4a">core/ 纯 Node ESM</text>
+    <text x="544" y="154" font-size="13" fill="#0b4f4a">runtime · approvals · store</text>
+    <text x="544" y="176" font-size="13" fill="#0b4f4a">ledger · recovery · rooms</text>
+
+    <rect x="868" y="92" width="300" height="112" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="886" y="124" font-size="17" font-weight="600" fill="#1f2328">本机持久化</text>
+    <text x="886" y="154" font-size="13" fill="#5c6570">SQLite WAL (node:sqlite)</text>
+    <text x="886" y="176" font-size="13" fill="#5c6570">产物文件 · AES-256-GCM 备份</text>
+
+    <line x1="222" y1="148" x2="260" y2="148" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="484" y1="148" x2="522" y2="148" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="826" y1="148" x2="864" y2="148" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+    <rect x="264" y="248" width="340" height="86" rx="12" fill="#fdf1e3" stroke="#b45309" stroke-width="1.5"/>
+    <text x="282" y="278" font-size="16" font-weight="600" fill="#7c4a12">逐次审批闸门</text>
+    <text x="282" y="303" font-size="13" fill="#7c4a12">副作用执行前核对签名与范围</text>
+    <text x="282" y="323" font-size="13" fill="#7c4a12">未决请求不静默重试（unknown 留账）</text>
+    <line x1="374" y1="204" x2="374" y2="244" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+    <rect x="640" y="248" width="300" height="86" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="658" y="278" font-size="16" font-weight="600" fill="#1f2328">可选模型端点</text>
+    <text x="658" y="303" font-size="13" fill="#5c6570">云端 OpenAI 兼容 / 本机 loopback</text>
+    <text x="658" y="323" font-size="13" fill="#5c6570">未配置也可离线启动与评审</text>
+    <line x1="676" y1="204" x2="676" y2="244" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+    <text x="36" y="376" font-size="13" fill="#5c6570">本地优先：所有请求、审批、记忆修订与费用记录留在设备内；Drafts、附件、会话、产物与加密备份都可离线保存。</text>
+  </g>
+</svg>

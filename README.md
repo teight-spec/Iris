@@ -1,5 +1,23 @@
 # Iris
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-2f6f4f?style=flat-square)](LICENSE)
+[![CI](https://github.com/teight-spec/Iris/actions/workflows/ci.yml/badge.svg)](https://github.com/teight-spec/Iris/actions/workflows/ci.yml)
+
+**本地优先的桌面 AI 助手**（Electron + React + Node 内置 SQLite）：对话可以是普通聊天，也可以变成对命名角色的受范围委派、在本地校验产物，或记录结构化个人数据；每次模型请求、审批、记忆引用和费用边界都保存在本机。
+
+![Iris 架构示意](docs/assets/architecture.svg)
+
+*示意图：展示 UI、Electron 沙箱、core 运行时与本地存储的分层，不是界面截图；界面实拍与录屏待补。*
+
+## 30 秒入口
+
+- **跑起来**：`npm run build && npm start`（Node.js ≥ 22.22.0；不配置任何模型服务也能离线启动与评审）
+- **一次验证全套**：`npm run check`（typecheck + 单元/回归测试 + 7 个任务级 eval + 生产构建）
+- **先读什么**：[docs/AGENT_ENGINEERING.md](docs/AGENT_ENGINEERING.md) · [docs/review-used-memory.md](docs/review-used-memory.md) · [docs/mac-release-gate.md](docs/mac-release-gate.md)
+- **许可证**：[MIT](LICENSE) 仅覆盖原创代码与文档；第三方依赖保留各自许可（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)），本项目没有内置或 fork 它们
+
+---
+
 Iris is a local-first desktop assistant built on Electron, React, and Node's built-in SQLite (`node:sqlite`). Conversations can stay as plain chat, turn into scoped delegations to named roles, produce locally verified files, or record structured personal data — with every model request, approval, memory reference, and cost boundary stored locally on disk.
 
 ## Core Guarantees
@@ -91,4 +109,4 @@ The packager projects only allowlisted product files into a temporary directory,
 
 ## Licensing
 
-No project-wide open-source license has been selected or granted by this repository. Third-party dependencies retain their own licenses (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)); none of their implementation code is vendored here. Publication and project licensing are separate owner decisions.
+Original Iris source code and documentation are released under the [MIT License](LICENSE) (© 2026 teight-spec). Third-party dependencies retain their own licenses; none of their implementation code is vendored here (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
