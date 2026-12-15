@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Local-first desktop AI assistant with explicit approvals, verifiable provenance, and auditable usage ledgers",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "electron/main.cjs",
   "engines": {
